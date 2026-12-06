@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "muqdj"
+version = "0.1.0"
+description = "Encode a music library into MuQ-MuLan embeddings for nearest-neighbour DJ playback"
+requires-python = ">=3.10"
+dependencies = [
+    "muq>=0.1",
+    "torch>=2.3",
+    "transformers>=4.45,<4.50",
+    "numpy>=1.26",
+    "av>=12",
+    "mutagen>=1.47",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.7"]
+build = ["pyinstaller>=6.10"]
+
+[project.scripts]
+muqdj = "muqdj.cli:main"
+
+[project.gui-scripts]
+muqdj-encoder = "muqdj.encoder_app.main:main"
+muqdj-player = "muqdj.player_app.main:main"
+muqdj-tagger = "muqdj.tagger_app.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"muqdj.player_app" = ["fonts/*.ttf", "fonts/*.txt"]

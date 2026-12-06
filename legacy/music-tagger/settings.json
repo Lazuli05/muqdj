@@ -1,0 +1,10 @@
+{
+  "rename_format": "## - Song",
+  "rename_files": false,
+  "overwrite_metadata": true,
+  "overwrite_cover_art": true,
+  "fetch_synced_lyrics": false,
+  "embed_synced_lyrics": false,
+  "dry_run": false,
+  "auto_start_on_drop": false
+}
