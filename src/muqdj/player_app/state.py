@@ -30,6 +30,9 @@ from ..core.search import Index, project_2d
 from .loose import LooseFiles, path_key
 
 
+MIXED_FOLDER_ALBUMS = 3
+
+
 @dataclass
 class Album:
     key: str
@@ -177,8 +180,13 @@ class PlayerState(QObject):
     def _build_albums(self):
         groups: dict[str, list[TrackRow]] = {}
         by_name: dict[str, list[list[TrackRow]]] = {}
+        names_in: dict[str, set[str]] = {}
         for t in self.tracks.values():
-            if not t.album.strip():
+            if t.album.strip():
+                names_in.setdefault(os.path.dirname(t.path).lower(), set()).add(t.album.strip().lower())
+        mixed = {f for f, names in names_in.items() if len(names) >= MIXED_FOLDER_ALBUMS}
+        for t in self.tracks.values():
+            if not t.album.strip() or os.path.dirname(t.path).lower() in mixed:
                 groups.setdefault(os.path.dirname(t.path).lower() + "|", []).append(t)
                 continue
             by_name.setdefault(t.album.strip().lower(), [])
@@ -201,13 +209,18 @@ class PlayerState(QObject):
                 groups[f"{name}|{k}|{sorted(artist_names(ts[0].artist))}"] = ts
         albums = []
         for key, ts in groups.items():
-            ts.sort(key=lambda t: (t.track_no if t.track_no is not None else 999, t.title.lower()))
+            if key.endswith("|"):
+                ts.sort(key=lambda t: os.path.basename(t.path).lower())
+            else:
+                ts.sort(key=lambda t: (t.track_no if t.track_no is not None else 999, t.title.lower()))
             artists = Counter(t.artist for t in ts if t.artist)
             top, n = artists.most_common(1)[0] if artists else ("Unknown artist", 0)
             artist = top if n >= len(ts) / 2 else "Various Artists"
-            years = [t.year for t in ts if t.year]
+            folder_album = key.endswith("|")
+            years = [t.year for t in ts if t.year] if not folder_album else []
             genres = Counter(first_genre(t.genre) for t in ts)
-            albums.append(Album(key, ts[0].album or Path(ts[0].path).parent.name, artist, min(years) if years else None,
+            title = Path(ts[0].path).parent.name if folder_album else ts[0].album
+            albums.append(Album(key, title, artist, min(years) if years else None,
                                 genres.most_common(1)[0][0], os.path.dirname(ts[0].path), [t.id for t in ts],
                                 sum(t.duration for t in ts)))
         albums.sort(key=lambda a: (a.artist.lower().removeprefix("the "), a.year or 0, a.title.lower()))

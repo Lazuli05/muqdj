@@ -66,7 +66,9 @@ the map and genre zones, so those use encoded songs only.
   a beat meter (kick on the left, snare on the right), synced lyrics (from
   `.lrc` files or embedded tags) and one chrome console with every control.
 * **Albums**: a smooth-scrolling cover wall where covers tilt towards the mouse,
-  with All, Artists, Genres and a **Database** browser.
+  with All, Artists, Genres and a **Database** browser. A folder that mixes
+  songs from several albums (an EDM folder, mixtapes) shows as one album named
+  after the folder.
 * **Playlists**: your own playlists plus automatic genre playlists. Right-click
   any song → *Add to playlist*, or drag songs onto a playlist.
 * **Map**: every song as a dot, placed by how it sounds and coloured by genre.
