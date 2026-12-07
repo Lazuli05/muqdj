@@ -1213,7 +1213,9 @@ class CoverArt(QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         img = self.image if self.image is not None and not self.image.isNull() else placeholder_cover("x", 512, "")
         box = QRectF(0, 0, side, side)
+        sk.cover_widget = self
         sk.cover(p, img, box)
+        sk.cover_widget = None
         if refl * side >= 2.0:
             sk.cover_reflection_paint(p, img, box, QRectF(0, side, side, side * refl))
         p.end()

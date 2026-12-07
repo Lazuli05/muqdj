@@ -224,7 +224,7 @@ class AppleSkin(Skin):
         colour_label(page.artist_btn, self.red())
 
     def vis_colours(self):
-        return (QColor("#8e8e93"), self.red()) if not self.dark() else (QColor("#c7c7cc"), self.red())
+        return (QColor("#8e8e93"), self.red()) if not self.dark() else (QColor("#636366"), self.red())
 
     def frame_list(self, p, w, r):
         path = rrect(r.adjusted(0.5, 0.5, -0.5, -0.5), 8)

@@ -189,8 +189,7 @@ class PinkSkin(Skin):
             p.setBrush(QColor("#fdf1f5"))
             p.drawEllipse(c, 8, 8)
         rng = random.Random(42)
-        doodles = [(0.93, 0.18, "heart", 16), (0.992, 0.52, "star", 8),
-                   (0.08, 0.95, "sparkle", 9), (0.5, 0.97, "star", 9), (0.72, 0.12, "sparkle", 8)]
+        doodles = [(0.992, 0.52, "star", 8), (0.08, 0.95, "sparkle", 9), (0.5, 0.97, "star", 9)]
         for fx, fy, kind, s in doodles:
             c = QPointF(r.width() * fx, r.height() * fy)
             if kind == "heart":
@@ -344,7 +343,8 @@ class PinkSkin(Skin):
         p.drawImage(photo, img)
         p.setPen(QPen(qc("#000000", 30), 1))
         p.drawRect(photo)
-        cap = getattr(self, "caption", "") or ""
+        target = getattr(self, "_caption_target", None)
+        cap = (getattr(self, "caption", "") or "") if target is not None and getattr(self, "cover_widget", None) is target else ""
         if cap:
             f = theme.display_font(max(10, int(bottom * 0.42)))
             p.setFont(f)
@@ -441,6 +441,7 @@ class PinkSkin(Skin):
         cur = page.state.current()
         t = page.state.tracks.get(cur) if cur is not None else None
         cap = (t.album or "") if t else ""
+        self._caption_target = page.cover.front
         if cap != self.caption:
             self.caption = cap
             page.cover.front._cache = None

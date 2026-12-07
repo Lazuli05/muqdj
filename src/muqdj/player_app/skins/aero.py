@@ -391,6 +391,9 @@ class AeroSkin(Skin):
         super().style_minibar(mb)
         mb.thumb.setStyleSheet("QToolButton { border: 2px solid rgba(255,255,255,230); border-radius: 9px; background: rgba(255,255,255,120); }"
                                "QToolButton:hover { border-color: #16a6e6; }")
+        for w_ in (mb.pos, mb.dur):
+            w_.setFont(theme.body_font(12, QFont.DemiBold))
+            colour_label(w_, "#0a4a70")
 
     def icon_colour(self, name):
         return None

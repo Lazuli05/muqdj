@@ -542,6 +542,8 @@ class LiquidSkin(Skin):
 #Sub {{ color: {page_sub}; }}
 #Faint, #Crumb {{ color: {page_sub}; }}
 #Section {{ color: {"#9fd0ff" if self.dark() else "#0d4fa6"}; font-family: "Michroma"; }}
+#Drop #Sub, #Drop #Faint, #Glass #Sub, #Glass #Faint {{ color: #46505c; }}
+#Glass #Section, #Drop #Section {{ color: #0d4fa6; }}
 QTableView, QTreeView, QListView {{ background: {well}; border: 3px solid #8a95a2; border-radius: 22px; color: #18202a; }}
 QHeaderView::section {{ background: {metal}; color: #18202a; border: none; border-bottom: 1px solid #59636f; padding: 6px 10px; }}
 QTableView::item:selected, QTreeView::item:selected {{ background: rgba(27,111,224,60); color: #0b1e38; }}
