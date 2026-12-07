@@ -25,6 +25,8 @@ KNOBS = [
      "How much the next song's opening should match this song's ending."),
     ("artist_mix", "ARTIST MIX", "Same artists OK", "Always switch",
      "How hard it avoids playing the same artist again soon."),
+    ("kinship", "KINSHIP", "Sound only", "Stay in the scene",
+     "How much related artists, the album and shared genres count, not just how songs sound."),
 ]
 
 
@@ -33,7 +35,7 @@ class WeightBar(QWidget):
 
     def __init__(self):
         super().__init__()
-        self._weights = {"vibe": 0.45, "blend": 0.25, "anchor": 0.30}
+        self._weights = {"vibe": 0.4, "blend": 0.2, "anchor": 0.2, "scene": 0.2}
         self.setFixedHeight(32)
 
     def set_weights(self, w: dict[str, float]):
@@ -44,17 +46,18 @@ class WeightBar(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect())
-        v = self._weights.get("vibe", 0.34)
-        b = self._weights.get("blend", 0.33)
-        a = self._weights.get("anchor", 0.33)
-        vp, bp = int(round(v * 100)), int(round(b * 100))
-        ap = max(0, 100 - vp - bp)
+        v = self._weights.get("vibe", 0.25)
+        b = self._weights.get("blend", 0.25)
+        a = self._weights.get("anchor", 0.25)
+        sc = self._weights.get("scene", 0.25)
+        vp, bp, ap = int(round(v * 100)), int(round(b * 100)), int(round(a * 100))
+        sp = max(0, 100 - vp - bp - ap)
 
         f = theme.display_font(8, 0.8)
         p.setFont(f)
         p.setPen(QColor(theme.LCD_ON))
         p.drawText(QRectF(r.left(), r.top(), r.width(), 14), Qt.AlignLeft | Qt.AlignVCenter,
-                   f"VIBE {vp}%   ·   BLEND {bp}%   ·   ANCHOR {ap}%")
+                   f"VIBE {vp}%  ·  BLEND {bp}%  ·  ANCHOR {ap}%  ·  SCENE {sp}%")
 
         bar = QRectF(r.left(), r.top() + 18, r.width(), 10)
         clip = QPainterPath()
@@ -63,7 +66,7 @@ class WeightBar(QWidget):
         p.setClipPath(clip)
         p.fillRect(bar, QColor("#070b10"))
         x = bar.left()
-        for frac, col in ((v, theme.AQUA), (b, theme.IRIS_A), (a, "#4df0b8")):
+        for frac, col in ((v, theme.AQUA), (b, theme.IRIS_A), (a, "#4df0b8"), (sc, "#ffb347")):
             w = bar.width() * frac
             p.fillRect(QRectF(x, bar.top(), w, bar.height()), QColor(col))
             x += w
@@ -196,12 +199,7 @@ class DjSettingsPopup(QWidget):
 
     def _sync_preset_pills(self, s: DJSettings):
         for name, preset in DJ_PRESETS.items():
-            match = (
-                abs(s.variety - preset.variety) < 0.02
-                and abs(s.drift - preset.drift) < 0.02
-                and abs(s.seamless - preset.seamless) < 0.02
-                and abs(s.artist_mix - preset.artist_mix) < 0.02
-            )
+            match = s.matches(preset)
             btn = self.preset_btns[name]
             btn.blockSignals(True)
             btn.setChecked(match)

@@ -349,6 +349,7 @@ class SettingsPage(QWidget):
                 ("drift", "Drift", "Stay near seed", "Wander off"),
                 ("seamless", "Seamless Transitions", "Any order", "Smooth blends"),
                 ("artist_mix", "Artist Mix", "Same artists OK", "Always switch"),
+                ("kinship", "Artist & Genre Kinship", "Sound only", "Stay in the scene"),
             )
             for idx, (key, title, lo, hi) in enumerate(knobs):
                 cell = QWidget()
@@ -419,12 +420,7 @@ class SettingsPage(QWidget):
 
     def _sync_dj_presets(self, s: DJSettings):
         for name, preset in DJ_PRESETS.items():
-            match = (
-                abs(s.variety - preset.variety) < 0.02
-                and abs(s.drift - preset.drift) < 0.02
-                and abs(s.seamless - preset.seamless) < 0.02
-                and abs(s.artist_mix - preset.artist_mix) < 0.02
-            )
+            match = s.matches(preset)
             btn = self._dj_presets.get(name)
             if btn is not None:
                 btn.blockSignals(True)

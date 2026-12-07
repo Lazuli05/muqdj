@@ -31,6 +31,7 @@ from ..core.config import artist_names as core_artist_names
 from ..core.db import Database, Playlist, TrackRow, TrackStats
 from ..core.dj import DJ, DJPickReason, DJSettings
 from ..core.labels import MIN_TRACKS, assign, discover_microgenres
+from ..core.affinity import Affinity
 from ..core.search import Index, project_2d
 from .loose import LooseFiles, path_key
 
@@ -247,6 +248,7 @@ class PlayerState(QObject):
         self.folder_roots: list[str] = []
         self.index: Index | None = None
         self.dj: DJ | None = None
+        self.affinity: Affinity | None = None
         self.tracks: dict[int, TrackRow] = {}
         self.encoded: set[int] = set()
         self.loose = LooseFiles()
@@ -502,16 +504,18 @@ class PlayerState(QObject):
         self.track_stats = db.track_stats()
 
         self.index = Index(db)
+        self._build_albums()
+        self._build_genres()
+        self._set_playlists()
+        self.affinity = self._build_affinity()
         self.dj = DJ(
             self.index,
             {i: t.artist for i, t in self.tracks.items()},
             settings=self.dj_settings,
             albums={i: t.album for i, t in self.tracks.items()},
+            affinity=self.affinity,
         )
-        self._build_albums()
-        self._build_genres()
-        self.map_xy = project_2d(self.index.vectors) if len(self.index) >= 3 else np.zeros((len(self.index), 2), np.float32)
-        self._set_playlists()
+        self.map_xy = project_2d(self.affinity.context) if len(self.index) >= 3 else np.zeros((len(self.index), 2), np.float32)
 
         # Sanitize queue, pos, seed, history against updated tracks
         if self.queue:
@@ -619,6 +623,17 @@ class PlayerState(QObject):
         albums.sort(key=lambda a: (a.artist.lower().removeprefix("the "), a.year or 0, a.title.lower()))
         self.albums = albums
         self.album_of = {tid: a for a in albums for tid in a.track_ids}
+
+    def _build_affinity(self) -> Affinity:
+        ids = [int(t) for t in self.index.ids]
+        album_key = {tid: a.key for a in self.albums for tid in a.track_ids}
+        return Affinity(
+            self.index.sim_vectors,
+            [album_key.get(t, "") for t in ids],
+            [frozenset(artist_names(self.tracks[t].artist)) if t in self.tracks else frozenset() for t in ids],
+            [self.genres_of.get(t, []) for t in ids],
+            [self.tracks[t].genre if t in self.tracks else "" for t in ids],
+        )
 
     def _build_genres(self):
         if self.db is None:

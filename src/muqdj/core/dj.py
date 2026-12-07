@@ -1,11 +1,13 @@
 """The DJ: picks the next track the way a person behind the decks would.
 
-Each candidate gets a score from three things:
+Each candidate gets a score from four things:
 
 * **vibe**   - how close the whole track is to the one playing now (blended with rolling session momentum)
 * **blend**  - how well its opening clip matches the current track's ending
 * **anchor** - how close it is to the seed track that started the session,
                so a long session drifts slowly instead of wandering off
+* **scene**  - artist, album and genre kinship (see affinity.py), so Sade leads to
+               Frank Ocean rather than to whatever merely shares her tempo and timbre
 
 House rules prevent repeat tracks, gently space out repeat artists (including
 multi-artist credits) and albums with exponential recency decay, and steer away
@@ -19,25 +21,28 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from .affinity import Affinity
 from .config import artist_names
 from .search import Index
 
 
 @dataclass
 class DJSettings:
-    """Four 0-1 knobs. The defaults are the hand-tuned behaviour."""
+    """Five 0-1 knobs. The defaults are the hand-tuned behaviour."""
 
     variety: float = 0.22
     drift: float = 0.45
     seamless: float = 0.25
     artist_mix: float = 0.5
+    kinship: float = 0.5
 
     def weights(self) -> dict[str, float]:
         anchor = 0.45 * (1 - self.drift)
         blend = 0.05 + 0.6 * self.seamless
-        vibe = max(0.15, 1 - anchor - blend)
-        total = vibe + blend + anchor
-        return {"vibe": vibe / total, "blend": blend / total, "anchor": anchor / total}
+        scene = 0.7 * self.kinship
+        vibe = max(0.15, 1 - anchor - blend - scene * 0.5)
+        total = vibe + blend + anchor + scene
+        return {"vibe": vibe / total, "blend": blend / total, "anchor": anchor / total, "scene": scene / total}
 
     def top(self) -> int:
         return int(round(2 + self.variety * 18))
@@ -57,6 +62,9 @@ class DJSettings:
     def to_dict(self) -> dict[str, float]:
         return asdict(self)
 
+    def matches(self, other: "DJSettings") -> bool:
+        return all(abs(getattr(self, k) - getattr(other, k)) < 0.02 for k in asdict(self))
+
     @classmethod
     def from_dict(cls, d: dict) -> "DJSettings":
         out = cls()
@@ -69,11 +77,11 @@ class DJSettings:
 
 
 DJ_PRESETS: dict[str, DJSettings] = {
-    "Balanced": DJSettings(variety=0.22, drift=0.45, seamless=0.25, artist_mix=0.50),
-    "Seamless Mix": DJSettings(variety=0.16, drift=0.35, seamless=0.85, artist_mix=0.60),
-    "Chill Flow": DJSettings(variety=0.14, drift=0.22, seamless=0.50, artist_mix=0.55),
-    "Deep Cuts": DJSettings(variety=0.68, drift=0.62, seamless=0.30, artist_mix=0.80),
-    "Radio Wander": DJSettings(variety=0.45, drift=0.90, seamless=0.35, artist_mix=0.70),
+    "Balanced": DJSettings(variety=0.22, drift=0.45, seamless=0.25, artist_mix=0.50, kinship=0.50),
+    "Seamless Mix": DJSettings(variety=0.16, drift=0.35, seamless=0.85, artist_mix=0.60, kinship=0.35),
+    "Chill Flow": DJSettings(variety=0.14, drift=0.22, seamless=0.50, artist_mix=0.55, kinship=0.55),
+    "Deep Cuts": DJSettings(variety=0.68, drift=0.62, seamless=0.30, artist_mix=0.80, kinship=0.40),
+    "Radio Wander": DJSettings(variety=0.45, drift=0.90, seamless=0.35, artist_mix=0.70, kinship=0.25),
 }
 
 
@@ -85,6 +93,7 @@ class DJPickReason:
     vibe_pct: int
     blend_pct: int
     anchor_pct: int
+    scene_pct: int
     total_score: float
     artist_penalty: float
     from_id: int | None
@@ -97,6 +106,7 @@ class DJPickReason:
             parts.append(f"BLEND {self.blend_pct}%")
         if self.seed_id is not None and self.seed_id != self.from_id:
             parts.append(f"ANCHOR {self.anchor_pct}%")
+        parts.append(f"SCENE {self.scene_pct}%")
         return " · ".join(parts)
 
 
@@ -108,8 +118,10 @@ class DJ:
         seed: int | None = None,
         settings: DJSettings | None = None,
         albums: dict[int, str] | None = None,
+        affinity: Affinity | None = None,
     ):
         self.index = index
+        self.affinity = affinity if affinity is not None and affinity.n == len(index.ids) else None
         self.settings = settings or DJSettings()
         self.rng = np.random.default_rng(seed)
 
@@ -189,7 +201,7 @@ class DJ:
         candidates = fresh or ids
         return int(self.rng.choice(candidates))
 
-    def _score_components(self, current: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]:
+    def _score_components(self, current: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]:
         ix = self.index
         v = ix.sim_vectors
         cur_row = ix.row[current]
@@ -210,8 +222,21 @@ class DJ:
             blend = vibe
 
         anchor = v @ v[ix.row[seed]] if seed in ix.row else vibe
+        if self.affinity is not None:
+            scene = self.affinity.kinship(cur_row)
+            if seed in ix.row and seed != current:
+                scene = 0.6 * scene + 0.4 * self.affinity.kinship(ix.row[seed])
+            own = np.zeros(len(ix.ids), dtype=bool)
+            for name in self.artist_sets[cur_row]:
+                rows = self._artist_rows.get(name)
+                if rows is not None:
+                    own[rows] = True
+            if own.any() and not own.all():
+                scene = np.where(own, float(np.percentile(scene[~own], 90)), scene)
+        else:
+            scene = vibe
         w = self.settings.weights()
-        base = w["vibe"] * vibe + w["blend"] * blend + w["anchor"] * anchor
+        base = w["vibe"] * vibe + w["blend"] * blend + w["anchor"] * anchor + w["scene"] * scene
 
         penalty = np.zeros(len(ix.ids), dtype=np.float32)
 
@@ -257,7 +282,7 @@ class DJ:
                 penalty += (0.28 * (0.65 ** age)) * sim
 
         total = base - penalty
-        return total, vibe, blend, anchor, penalty, used_blend
+        return total, vibe, blend, anchor, scene, penalty, used_blend
 
     def scores(self, current: int, seed: int) -> np.ndarray:
         if not len(self.index.ids) or current not in self.index.row:
@@ -284,6 +309,7 @@ class DJ:
         vibe: np.ndarray,
         blend: np.ndarray,
         anchor: np.ndarray,
+        scene: np.ndarray,
         total: np.ndarray,
         penalty: np.ndarray,
         current: int,
@@ -299,6 +325,7 @@ class DJ:
             vibe_pct=_pct(vibe[row_idx]),
             blend_pct=_pct(blend[row_idx]),
             anchor_pct=_pct(anchor[row_idx]),
+            scene_pct=_pct(scene[row_idx]),
             total_score=float(total[row_idx]),
             artist_penalty=float(penalty[row_idx]),
             from_id=current,
@@ -326,7 +353,7 @@ class DJ:
             self.last_reason = None
             return int(ix.ids[0]), None
 
-        total, vibe, blend, anchor, penalty, used_blend = self._score_components(current, seed)
+        total, vibe, blend, anchor, scene, penalty, used_blend = self._score_components(current, seed)
         blocked = self._blocked_mask(current, pool, exclude)
         if blocked.all():
             # Wrap-around: keep the most recently played few tracks blocked so we don't bounce back immediately
@@ -366,7 +393,7 @@ class DJ:
         else:
             chosen_row = int(self.rng.choice(top, p=p / p_sum))
 
-        reason = self._make_reason(chosen_row, vibe, blend, anchor, total, penalty, current, seed, used_blend)
+        reason = self._make_reason(chosen_row, vibe, blend, anchor, scene, total, penalty, current, seed, used_blend)
         self.last_reason = reason
         return int(ix.ids[chosen_row]), reason
 
