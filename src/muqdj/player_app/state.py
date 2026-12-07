@@ -31,6 +31,7 @@ from ..core.config import artist_names as core_artist_names
 from ..core.db import Database, Playlist, TrackRow, TrackStats
 from ..core.dj import DJ, DJPickReason, DJSettings
 from ..core.labels import MIN_TRACKS, assign, discover_microgenres
+from ..core import llm_dj
 from ..core.affinity import Affinity
 from ..core.search import Index, project_2d
 from .loose import LooseFiles, path_key
@@ -229,6 +230,7 @@ class PlayerState(QObject):
     stats_changed = Signal()
     dj_reason_changed = Signal(object)
     dj_lookahead_changed = Signal()
+    ai_dj_changed = Signal()
 
     navigate_album = Signal(object)
     navigate_artist = Signal(str)
@@ -249,6 +251,14 @@ class PlayerState(QObject):
         self.index: Index | None = None
         self.dj: DJ | None = None
         self.affinity: Affinity | None = None
+        self.ai_on = False
+        self.ai_mood = ""
+        self.ai_pool: set[int] | None = None
+        self.ai_choice: dict | None = None
+        self.ai_status = ""
+        self._ai_worker = None
+        self._ai_since = 0
+        self._ai_waiting_start = False
         self.tracks: dict[int, TrackRow] = {}
         self.encoded: set[int] = set()
         self.loose = LooseFiles()
@@ -1011,6 +1021,7 @@ class PlayerState(QObject):
         Pressing it again while DJ is on turns DJ off (the current song keeps playing)."""
         if self.dj_on:
             self.dj_on = False
+            self._ai_clear()
             self.dj_reason = None
             self.dj_lookahead = []
             self.mode_changed.emit()
@@ -1120,6 +1131,122 @@ class PlayerState(QObject):
         self.refresh_dj_lookahead()
         self.queue_changed.emit()
 
+    # ---- AI DJ (local language model steers, embeddings mix) ----
+
+    def ai_available(self) -> bool:
+        return llm_dj.available()
+
+    def start_ai_dj(self, mood: str = ""):
+        if not self._require_dj():
+            return
+        if not llm_dj.available():
+            self.toast.emit("The AI DJ needs torch and transformers in this Python environment")
+            return
+        self.ai_on = True
+        self.ai_mood = mood.strip()
+        self.ai_pool = None
+        self.ai_choice = None
+        cur = self.current()
+        playing = cur in self.encoded and self.media.playbackState() != QMediaPlayer.StoppedState
+        if playing and not self.dj_on:
+            self.dj_reseed()
+        self._ai_waiting_start = not self.dj_on
+        self._ai_ask()
+        self.ai_dj_changed.emit()
+
+    def stop_ai_dj(self):
+        self._ai_clear()
+        if self.dj_on:
+            self.refresh_dj_lookahead()
+
+    def _ai_clear(self):
+        was = self.ai_on
+        self.ai_on = False
+        self.ai_pool = None
+        self.ai_choice = None
+        self._ai_waiting_start = False
+        if self.dj is not None:
+            self.dj.set_focus(None)
+        if was:
+            self.ai_status = ""
+            self.ai_dj_changed.emit()
+
+    def _ai_vocab(self) -> tuple[list[str], list[str]]:
+        genres = sorted({g for t in self.encoded for g in self.genres_of.get(t, [])})
+        counts: Counter = Counter()
+        for t in self.encoded:
+            for a in core_artist_names(self.tracks[t].artist or ""):
+                counts[a] += 1
+        artists = [a for a, _ in counts.most_common(320)]
+        return genres, artists
+
+    def _ai_describe(self, tid: int) -> str:
+        t = self.tracks[tid]
+        bits = [f"\u201c{t.title}\u201d by {t.artist or 'unknown artist'}"]
+        extra = [x for x in (t.album, str(t.year) if t.year else "") if x]
+        if extra:
+            bits.append(f"({', '.join(extra)})")
+        gs = self.genres_of.get(tid, [])
+        if gs:
+            bits.append(f"[{', '.join(gs[:3])}]")
+        return " ".join(bits)
+
+    def _ai_ask(self):
+        if self._ai_worker is None:
+            from .ai_dj import AiDjWorker
+            self._ai_worker = AiDjWorker(self)
+            self._ai_worker.reply.connect(self._ai_reply)
+            self._ai_worker.status.connect(self._ai_set_status)
+        genres, artists = self._ai_vocab()
+        cur = self.current()
+        now = self._ai_describe(cur) if self.dj_on and cur in self.tracks else ""
+        hist = [self._ai_describe(t) for t in self.dj_history[-6:-1] if t in self.tracks] if now else []
+        self._ai_since = 0
+        self._ai_worker.ask({"genres": genres, "artists": artists, "mood": self.ai_mood, "now": now, "history": hist})
+        if self._ai_worker.ready:
+            self._ai_set_status("AI DJ is choosing…")
+
+    def _ai_set_status(self, text: str):
+        self.ai_status = text
+        self.ai_dj_changed.emit()
+
+    def _ai_reply(self, msg: dict):
+        if not self.ai_on:
+            return
+        if msg.get("error"):
+            self._ai_set_status(f"AI DJ error: {msg['error'][:120]}")
+            return
+        genres = {g.lower() for g in msg.get("genres", [])}
+        artists = {a.lower() for a in msg.get("artists", [])}
+        pool = {t for t in self.encoded
+                if genres & {g.lower() for g in self.genres_of.get(t, [])}
+                or artists & artist_names(self.tracks[t].artist)}
+        if len(pool) < 4:
+            self._ai_set_status("AI DJ couldn't match its picks to the library, keeping the current direction")
+            return
+        self.ai_pool = pool
+        self.ai_choice = msg
+        named = {t for t in pool if artists & artist_names(self.tracks[t].artist)}
+        self.dj.set_focus({t: 0.05 for t in named})
+        names = ", ".join(msg.get("genres", [])[:3] + msg.get("artists", [])[:3])
+        note = msg.get("note") or "new direction"
+        self._ai_set_status(f"{note} · {names}")
+        if self._ai_waiting_start:
+            self._ai_waiting_start = False
+            fresh = [t for t in (named or pool) if t not in self.dj.played] or list(pool)
+            self.start_dj(random.choice(fresh))
+        else:
+            self.refresh_dj_lookahead()
+        self.toast.emit(f"AI DJ: {note}")
+
+    def _ai_tick(self):
+        if not (self.ai_on and self.dj_on):
+            return
+        self._ai_since += 1
+        left = len(self.ai_pool - self.dj.played) if self.ai_pool is not None else 99
+        if self._ai_since >= 5 or left < 3:
+            self._ai_ask()
+
     def _dj_peek_base(self) -> tuple[int | None, int | None]:
         if not self.dj_on or self.dj is None or len(self.encoded) < 2:
             return None, None
@@ -1143,7 +1270,8 @@ class PlayerState(QObject):
             self.dj_lookahead = []
             self.dj_lookahead_changed.emit()
             return
-        self.dj_lookahead = self.dj.peek_next(base, seed, count=3, exclude=self._dj_avoid(set(extra_exclude or ())))
+        self.dj_lookahead = self.dj.peek_next(base, seed, count=3, exclude=self._dj_avoid(set(extra_exclude or ())),
+                                              pool=self.ai_pool)
         self.dj_lookahead_changed.emit()
 
     def remove_dj_pick(self, tid: int):
@@ -1154,7 +1282,7 @@ class PlayerState(QObject):
         base, seed = self._dj_peek_base()
         if base is not None:
             start = keep[-1][0] if keep and keep[-1][0] in self.encoded else base
-            more = self.dj.peek_next(start, seed, count=3 - len(keep),
+            more = self.dj.peek_next(start, seed, count=3 - len(keep), pool=self.ai_pool,
                                      exclude=self._dj_avoid({t for t, _ in keep} | {tid}))
             keep += more[: 3 - len(keep)]
         self.dj_lookahead = keep
@@ -1184,9 +1312,10 @@ class PlayerState(QObject):
         seed = self.seed if self.seed in self.encoded else cur
         if cur in self.encoded:
             avoid = self._dj_avoid(set())
-            return self.dj.next_with_reason(cur, seed if seed in self.encoded else cur, exclude=avoid or None)
+            return self.dj.next_with_reason(cur, seed if seed in self.encoded else cur, pool=self.ai_pool,
+                                            exclude=avoid or None)
         if self.seed in self.encoded:
-            return self.dj.next_with_reason(self.seed, self.seed)
+            return self.dj.next_with_reason(self.seed, self.seed, pool=self.ai_pool)
         return self.dj.random_track(), None
 
     def _can_auto_advance(self) -> bool:
@@ -1422,6 +1551,7 @@ class PlayerState(QObject):
         self._max_pos_ms = 0
         if self.dj and tid in self.encoded:
             self.dj.note_played(tid)
+            self._ai_tick()
 
         out_idx = self._active
         in_idx = 1 - self._active
@@ -1486,6 +1616,7 @@ class PlayerState(QObject):
         self._max_pos_ms = 0
         if self.dj and tid in self.encoded:
             self.dj.note_played(tid)
+            self._ai_tick()
 
         self._deck_tid[self._active] = tid
         self._deck_rg_gain[self._active] = self._compute_rg_gain(self.specs_cache.get(tid))

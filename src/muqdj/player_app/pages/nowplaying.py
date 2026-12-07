@@ -4,7 +4,7 @@ from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSize, QVarian
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QSizePolicy, QSlider, QStackedWidget, QStyle,
                                QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
@@ -98,6 +98,32 @@ class DjSettingsPopup(QWidget):
         reset.clicked.connect(self._defaults)
         head.addWidget(reset)
         lay.addLayout(head)
+
+        ai_head = QHBoxLayout()
+        ai_t = QLabel("AI DJ")
+        ai_t.setFont(theme.display_font(9, 1.4))
+        ai_head.addWidget(ai_t)
+        ai_head.addWidget(label("a small local language model picks genres & artists", "Faint"))
+        ai_head.addStretch(1)
+        lay.addLayout(ai_head)
+        ai_row = QHBoxLayout()
+        ai_row.setSpacing(6)
+        self.ai_mood = QLineEdit()
+        self.ai_mood.setPlaceholderText("Mood (optional): late-night drive, 90s soul…")
+        self.ai_mood.returnPressed.connect(self._ai_start)
+        ai_row.addWidget(self.ai_mood, 1)
+        self.ai_btn = QPushButton("Start")
+        self.ai_btn.setObjectName("MiniChip")
+        self.ai_btn.setCheckable(True)
+        self.ai_btn.setCursor(Qt.PointingHandCursor)
+        self.ai_btn.clicked.connect(self._ai_clicked)
+        ai_row.addWidget(self.ai_btn)
+        lay.addLayout(ai_row)
+        self.ai_status = label("", "Faint", wrap=True)
+        lay.addWidget(self.ai_status)
+        state.ai_dj_changed.connect(self._sync_ai)
+        self._sync_ai()
+        lay.addSpacing(4)
 
         # Preset pills (2 rows)
         self.preset_btns: dict[str, QPushButton] = {}
@@ -232,8 +258,33 @@ class DjSettingsPopup(QWidget):
         self._load(DJSettings())
         self._changed()
 
+    def _ai_start(self):
+        self.state.start_ai_dj(self.ai_mood.text())
+        self._sync_ai()
+
+    def _ai_clicked(self):
+        if self.state.ai_on and self.ai_mood.text().strip() == self.state.ai_mood:
+            self.state.stop_ai_dj()
+        else:
+            self.state.start_ai_dj(self.ai_mood.text())
+        self._sync_ai()
+
+    def _sync_ai(self):
+        on = self.state.ai_on
+        self.ai_btn.blockSignals(True)
+        self.ai_btn.setChecked(on)
+        self.ai_btn.setText("Stop" if on else "Start")
+        self.ai_btn.blockSignals(False)
+        if not self.state.ai_available():
+            self.ai_status.setText("Needs torch and transformers in this Python environment.")
+        else:
+            self.ai_status.setText(self.state.ai_status if on else "Off: the DJ follows sound and kinship only.")
+        if on and not self.ai_mood.hasFocus():
+            self.ai_mood.setText(self.state.ai_mood)
+
     def show_above(self, anchor: QWidget):
         self._load(self.state.dj_settings)
+        self._sync_ai()
         self.adjustSize()
         g = anchor.mapToGlobal(QPoint(anchor.width() // 2, 0))
         x = g.x() - self.width() // 2

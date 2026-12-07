@@ -157,6 +157,15 @@ class DJ:
         self._momentum: np.ndarray | None = None
         self._skipped_vecs: deque[np.ndarray] = deque(maxlen=4)
         self.last_reason: DJPickReason | None = None
+        self.focus = np.zeros(n, np.float32)
+
+    def set_focus(self, bonus: dict[int, float] | None):
+        """Extra score for particular tracks, e.g. artists the AI DJ named."""
+        self.focus = np.zeros(len(self.index.ids), np.float32)
+        for tid, b in (bonus or {}).items():
+            r = self.index.row.get(int(tid))
+            if r is not None:
+                self.focus[r] = b
 
     def reset(self):
         self.recent_artists.clear()
@@ -281,7 +290,7 @@ class DJ:
                 sim = np.maximum(0.0, v @ svec - 0.55)
                 penalty += (0.28 * (0.65 ** age)) * sim
 
-        total = base - penalty
+        total = base + self.focus - penalty
         return total, vibe, blend, anchor, scene, penalty, used_blend
 
     def scores(self, current: int, seed: int) -> np.ndarray:
