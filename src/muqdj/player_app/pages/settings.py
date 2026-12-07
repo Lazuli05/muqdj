@@ -451,7 +451,7 @@ class SettingsPage(QWidget):
         self.mode_bar.setVisible(t.supports_mode_toggle)
         if t.supports_mode_toggle:
             self.mode_label.setText(
-                "Background" if t.id == "liquid_metal" else "Appearance"
+                "Appearance"
             )
             self.mode_light_btn.blockSignals(True)
             self.mode_dark_btn.blockSignals(True)

@@ -137,20 +137,18 @@ class TileDelegate(QStyledItemDelegate):
                 p.fillPath(cp, cg)
                 p.setPen(QPen(QColor(t.accent if (hovered or selected) else "#ffffff"), 1.6 if hovered else 1.4))
                 p.drawPath(cp)
-            else:  # liquid_metal — thick 3D rounded brushed liquid-silver housing
+            else:
+                dark = t.mode == "dark"
                 cg = QLinearGradient(card.topLeft(), card.bottomLeft())
-                cg.setColorAt(0.0, QColor("#ffffff"))
-                cg.setColorAt(0.22, QColor("#dce3ec"))
-                cg.setColorAt(0.50, QColor("#b6c2d1"))
-                cg.setColorAt(0.84, QColor("#d2dbe6"))
-                cg.setColorAt(1.0, QColor("#eff4fa"))
+                cg.setColorAt(0.0, QColor(255, 255, 255, 22) if dark else QColor(255, 255, 255, 235))
+                cg.setColorAt(0.35, QColor(255, 255, 255, 10) if dark else QColor(255, 255, 255, 175))
+                cg.setColorAt(1.0, QColor(255, 255, 255, 7) if dark else QColor(255, 255, 255, 160))
+                if dark:
+                    p.fillPath(cp, QColor(12, 15, 20, 150))
                 p.fillPath(cp, cg)
-                p.setPen(QPen(QColor(t.accent if (hovered or selected) else "#6b7788"), 1.8 if hovered else 1.3))
+                edge = QColor(t.accent) if (hovered or selected) else (QColor(255, 255, 255, 30) if dark else QColor(255, 255, 255, 240))
+                p.setPen(QPen(edge, 1.6 if hovered else 1.0))
                 p.drawPath(cp)
-                inner = QPainterPath()
-                inner.addRoundedRect(card.adjusted(1.5, 1.5, -1.5, -1.5), card_rad - 1.5, card_rad - 1.5)
-                p.setPen(QPen(QColor(255, 255, 255, 180), 1.1))
-                p.drawPath(inner)
 
             inset = 11.0
             side = max(10.0, min(card.width() - inset * 2, card.height() - inset * 2 - 42))

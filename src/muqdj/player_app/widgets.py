@@ -567,11 +567,13 @@ class Visualizer(QWidget):
             ghost = QColor(242, 182, 212, 80)
             lo_c, mid_c, hi_c = QColor("#ff66ad"), QColor("#ff9ad0"), QColor("#f23889")
         elif t.id == "liquid_metal":
-            p.fillPath(tray, QColor(232, 238, 246, 175))
-            p.setPen(QPen(QColor(130, 144, 162, 140), 1.2))
+            dark = t.mode == "dark"
+            p.fillPath(tray, QColor(9, 11, 15, 120) if dark else QColor(255, 255, 255, 150))
+            p.setPen(QPen(QColor(255, 255, 255, 26) if dark else QColor(255, 255, 255, 235), 1.0))
             p.drawPath(tray)
-            ghost = QColor(125, 142, 164, 65)
-            lo_c, mid_c, hi_c = QColor("#1670e8"), QColor("#49a8ff"), QColor("#0f3f9c")
+            ghost = QColor(255, 255, 255, 14) if dark else QColor(20, 30, 45, 20)
+            lo_c, mid_c, hi_c = ((QColor("#9aa6b6"), QColor("#e9eef4"), QColor("#b3bfff")) if dark
+                                 else (QColor("#7a8696"), QColor("#2f3845"), QColor("#4651c4")))
         elif t.is_light:
             p.fillPath(tray, QColor(0, 0, 0, 12))
             p.setPen(QPen(QColor(t.edge), 1.0))
