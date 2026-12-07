@@ -259,6 +259,7 @@ class PlayerState(QObject):
         self._ai_worker = None
         self._ai_since = 0
         self._ai_waiting_start = False
+        self.ai_mood_vec: np.ndarray | None = None
         self.tracks: dict[int, TrackRow] = {}
         self.encoded: set[int] = set()
         self.loose = LooseFiles()
@@ -1144,6 +1145,8 @@ class PlayerState(QObject):
             self.toast.emit("The AI DJ needs torch and transformers in this Python environment")
             return
         self.ai_on = True
+        if mood.strip() != self.ai_mood:
+            self.ai_mood_vec = None
         self.ai_mood = mood.strip()
         self.ai_pool = None
         self.ai_choice = None
@@ -1172,14 +1175,52 @@ class PlayerState(QObject):
             self.ai_status = ""
             self.ai_dj_changed.emit()
 
-    def _ai_vocab(self) -> tuple[list[str], list[str]]:
-        genres = sorted({g for t in self.encoded for g in self.genres_of.get(t, [])})
-        counts: Counter = Counter()
+    def _ai_primary(self, tid: int) -> str:
+        names = core_artist_names(self.tracks[tid].artist or "")
+        return names[0] if names else ""
+
+    def _ai_mood_scores(self) -> np.ndarray | None:
+        if self.ai_mood_vec is None or not self.ai_mood or len(self.index.vectors) == 0:
+            return None
+        sims = self.index.vectors @ self.ai_mood_vec
+        return (sims - float(np.median(sims))).astype(np.float32)
+
+    def _ai_genres(self) -> dict[str, list[str]]:
+        per: dict[str, Counter] = {}
         for t in self.encoded:
-            for a in core_artist_names(self.tracks[t].artist or ""):
-                counts[a] += 1
-        artists = [a for a, _ in counts.most_common(320)]
-        return genres, artists
+            a = self._ai_primary(t)
+            for g in self.genres_of.get(t, []):
+                per.setdefault(g, Counter())[a] += 1
+        out: dict[str, list[str]] = {}
+        for g in sorted(per, key=lambda g: -sum(per[g].values())):
+            out[g] = [a for a, c in per[g].most_common(3) if a and c >= 2]
+        return out
+
+    def _ai_nearby(self, tid: int, count: int = 14) -> list[str]:
+        if self.affinity is None or tid not in self.index.row:
+            return []
+        kin = self.affinity.kinship(self.index.row[tid])
+        mood = self._ai_mood_scores()
+        if mood is not None:
+            kin = kin + 2.0 * mood
+        best: dict[str, float] = {}
+        genres: dict[str, Counter] = {}
+        years: dict[str, list[int]] = {}
+        for t in self.encoded:
+            r = self.index.row.get(t)
+            a = self._ai_primary(t)
+            if r is None or not a:
+                continue
+            best[a] = max(best.get(a, -1.0), float(kin[r]))
+            genres.setdefault(a, Counter()).update(self.genres_of.get(t, []))
+            if self.tracks[t].year:
+                years.setdefault(a, []).append(int(self.tracks[t].year))
+        out = []
+        for a in sorted(best, key=lambda a: -best[a])[:count]:
+            bits = [f"{int(np.median(years[a])) // 10 * 10}s"] if a in years else []
+            bits += [g for g, _ in genres[a].most_common(2)]
+            out.append(f"{a} ({'; '.join(bits)})" if bits else a)
+        return out
 
     def _ai_describe(self, tid: int) -> str:
         t = self.tracks[tid]
@@ -1198,12 +1239,14 @@ class PlayerState(QObject):
             self._ai_worker = AiDjWorker(self)
             self._ai_worker.reply.connect(self._ai_reply)
             self._ai_worker.status.connect(self._ai_set_status)
-        genres, artists = self._ai_vocab()
         cur = self.current()
-        now = self._ai_describe(cur) if self.dj_on and cur in self.tracks else ""
+        live = self.dj_on and cur in self.tracks
+        now = self._ai_describe(cur) if live else ""
         hist = [self._ai_describe(t) for t in self.dj_history[-6:-1] if t in self.tracks] if now else []
+        nearby = self._ai_nearby(cur) if live else []
         self._ai_since = 0
-        self._ai_worker.ask({"genres": genres, "artists": artists, "mood": self.ai_mood, "now": now, "history": hist})
+        self._ai_worker.ask({"genres": self._ai_genres(), "nearby": nearby, "mood": self.ai_mood, "now": now,
+                             "history": hist, "mood_vec": bool(self.ai_mood) and self.ai_mood_vec is None})
         if self._ai_worker.ready:
             self._ai_set_status("AI DJ is choosing…")
 
@@ -1217,25 +1260,50 @@ class PlayerState(QObject):
         if msg.get("error"):
             self._ai_set_status(f"AI DJ error: {msg['error'][:120]}")
             return
-        genres = {g.lower() for g in msg.get("genres", [])}
-        artists = {a.lower() for a in msg.get("artists", [])}
-        pool = {t for t in self.encoded
-                if genres & {g.lower() for g in self.genres_of.get(t, [])}
-                or artists & artist_names(self.tracks[t].artist)}
+        if "mood_vec" in msg:
+            v = np.asarray(msg["mood_vec"], np.float32)
+            if self.index is not None and v.shape[0] == self.index.vectors.shape[1]:
+                self.ai_mood_vec = v
+            return
+        opening = self._ai_waiting_start
+        order = [g.lower() for g in msg.get("genres", [])]
+        genres = set(order)
+        artists = set() if opening else {a.lower() for a in msg.get("artists", [])}
+        named = {t for t in self.encoded if artists & artist_names(self.tracks[t].artist)}
+        by_genre = [t for t in self.encoded - named if genres & {g.lower() for g in self.genres_of.get(t, [])}]
+        lead = [t for t in by_genre if order and order[0] in {g.lower() for g in self.genres_of.get(t, [])}]
+        core = named or set(lead) or set(by_genre)
+        ranked = by_genre
+        if core and by_genre and self.affinity is not None:
+            ctx = self.affinity.context
+            centre = ctx[[self.index.row[t] for t in core if t in self.index.row]].mean(0)
+            sims = ctx[[self.index.row[t] for t in by_genre]] @ centre
+            ranked = [by_genre[i] for i in np.argsort(-sims)]
+            by_genre = ranked[:max(30, len(by_genre) // 4)]
+        pool = named | set(by_genre)
+        mood = self._ai_mood_scores()
+        if opening and mood is not None:
+            ranked = [int(self.index.ids[i]) for i in np.argsort(-mood) if int(self.index.ids[i]) in self.encoded]
+            lead = ranked[:8]
+            pool = set(ranked[:80])
         if len(pool) < 4:
             self._ai_set_status("AI DJ couldn't match its picks to the library, keeping the current direction")
             return
         self.ai_pool = pool
         self.ai_choice = msg
-        named = {t for t in pool if artists & artist_names(self.tracks[t].artist)}
-        self.dj.set_focus({t: 0.05 for t in named})
-        names = ", ".join(msg.get("genres", [])[:3] + msg.get("artists", [])[:3])
+        focus = {t: 0.05 for t in named}
+        if mood is not None:
+            for t, r in self.index.row.items():
+                focus[t] = focus.get(t, 0.0) + float(np.clip(0.6 * mood[r], -0.06, 0.06))
+        self.dj.set_focus(focus)
+        shown = msg.get("genres", [])[:3] + ([] if opening else msg.get("artists", [])[:3])
         note = msg.get("note") or "new direction"
-        self._ai_set_status(f"{note} · {names}")
-        if self._ai_waiting_start:
+        self._ai_set_status(f"{note} · {', '.join(shown)}")
+        if opening:
             self._ai_waiting_start = False
-            fresh = [t for t in (named or pool) if t not in self.dj.played] or list(pool)
-            self.start_dj(random.choice(fresh))
+            first = [t for t in ranked if t in set(lead)] or ranked
+            self._ai_since = 4
+            self.start_dj(random.choice(first[:10]))
         else:
             self.refresh_dj_lookahead()
         self.toast.emit(f"AI DJ: {note}")
