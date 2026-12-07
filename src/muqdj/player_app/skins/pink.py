@@ -189,7 +189,7 @@ class PinkSkin(Skin):
             p.setBrush(QColor("#fdf1f5"))
             p.drawEllipse(c, 8, 8)
         rng = random.Random(42)
-        doodles = [(0.93, 0.18, "heart", 16), (0.97, 0.52, "star", 12), (0.9, 0.86, "heart", 12),
+        doodles = [(0.93, 0.18, "heart", 16), (0.992, 0.52, "star", 8),
                    (0.08, 0.95, "sparkle", 9), (0.5, 0.97, "star", 9), (0.72, 0.12, "sparkle", 8)]
         for fx, fy, kind, s in doodles:
             c = QPointF(r.width() * fx, r.height() * fy)
@@ -398,7 +398,7 @@ class PinkSkin(Skin):
         p.fillPath(path, vgrad(rr.top(), rr.bottom(), [(0, "#ffffff"), (1, "#fff0f6")]))
         p.save()
         p.setClipPath(path)
-        p.setPen(QPen(qc("#ffd6e7", 160), 6))
+        p.setPen(QPen(qc("#ffd6e7", 80), 6))
         x = rr.left() - rr.height()
         while x < rr.right():
             p.drawLine(QPointF(x, rr.bottom()), QPointF(x + rr.height(), rr.top()))

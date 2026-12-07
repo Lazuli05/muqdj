@@ -295,7 +295,9 @@ class PlaylistsPage(QWidget):
         self.kind.setText("AUTO GENRE PLAYLIST" if not is_user else "PLAYLIST")
         self.name.setText(p.name)
         dur = sum(self.state.tracks[t].duration for t in p.track_ids if t in self.state.tracks)
-        self.meta.setText(f"{len(p.track_ids)} songs  ·  {fmt_time(dur)}")
+        mins = int(dur) // 60
+        length = f"{mins // 60} hr {mins % 60} min" if mins >= 60 else f"{mins} min"
+        self.meta.setText(f"{len(p.track_ids)} songs  ·  {length}")
         self.rename_btn.setVisible(is_user)
         self.del_btn.setVisible(is_user)
         has_hidden = False

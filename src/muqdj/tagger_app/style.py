@@ -30,8 +30,8 @@ for _k, _v in ICONS.items():
 def build_extra() -> str:
     """Build Tagger-specific QSS dynamically from the currently active player theme."""
     t = theme.active_theme()
-    led = f"background: {t.chrome_css}; border: 1px solid {t.edge}; border-top-color: {t.edge_light}; border-radius: 8px;"
-    led_on = f"background: {t.aqua_gloss_css}; border: 1px solid {t.btn_on_border}; border-radius: 8px;"
+    led = f"background: {t.chrome_css}; border: 2px solid {t.faint}; border-radius: 8px;"
+    led_on = f"background: {t.aqua_gloss_css}; border: 2px solid {t.btn_on_border}; border-radius: 8px;"
     log_bg = "rgba(255,255,255,215)" if t.is_light else "rgba(4,8,11,238)"
     drop_bg = t.glass_bg
     drop_bd = t.edge if t.is_light else "#3d4756"

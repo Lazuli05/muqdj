@@ -569,7 +569,7 @@ class _CoverTrackDelegate(QStyledItemDelegate):
         right = meta.get("right", "")
         right_pill = bool(meta.get("right_pill"))
 
-        rf = theme.body_font(10 if right_pill else 11, QFont.DemiBold if right_pill else QFont.Normal)
+        rf = theme.body_font(10 if right_pill else 12, QFont.DemiBold if right_pill else QFont.Normal)
         rfm = QFontMetrics(rf)
         rw = (rfm.horizontalAdvance(right) + (18 if right_pill else 8)) if right else 0
 
@@ -579,9 +579,9 @@ class _CoverTrackDelegate(QStyledItemDelegate):
         text_w = max(24.0, r.right() - 10.0 - rw - text_left)
 
         if prefix:
-            pf = theme.body_font(11, QFont.Bold if is_cur else QFont.DemiBold)
+            pf = theme.body_font(12, QFont.Bold if is_cur else QFont.DemiBold)
             p.setFont(pf)
-            p.setPen(ac if is_cur else QColor(t.faint))
+            p.setPen(ac if is_cur else QColor(t.muted))
             p.drawText(QRectF(r.left() + pad_l, r.top(), pref_w - 4, r.height()), Qt.AlignLeft | Qt.AlignVCenter, prefix)
 
         tf = theme.body_font(13, QFont.DemiBold if is_cur else QFont.Medium)
@@ -616,7 +616,7 @@ class _CoverTrackDelegate(QStyledItemDelegate):
                 p.setPen(QColor(t.accent_deep) if t.is_light else ac)
                 p.drawText(rr, Qt.AlignCenter, right)
             else:
-                p.setPen(ac if is_cur else QColor(t.faint))
+                p.setPen(ac if is_cur else QColor(t.muted))
                 p.drawText(rr, Qt.AlignRight | Qt.AlignVCenter, right)
         p.restore()
 

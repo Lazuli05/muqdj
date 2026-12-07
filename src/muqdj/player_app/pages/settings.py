@@ -74,7 +74,7 @@ class ThemeCard(QFrame):
             f"background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-radius: 11px;"
         )
         bd = t.accent if selected else (t.edge_light if self._hovered else t.edge)
-        bg = t.table_sel if selected else (t.list_hover if self._hovered else t.glass_bg)
+        bg = t.list_hover if self._hovered else t.glass_bg
         bw = "2px" if selected else "1px"
         rad = 10 if not t.glossy else 16
         self.setStyleSheet(f"ThemeCard {{ background: {bg}; border: {bw} solid {bd}; border-radius: {rad}px; }}")
@@ -168,11 +168,13 @@ class SettingsPage(QWidget):
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(10)
         self.theme_cards: dict[str, ThemeCard] = {}
+        n_themes = len(theme.THEMES)
         for idx, (tid, spec) in enumerate(theme.THEMES.items()):
             card = ThemeCard(spec)
             card.picked.connect(lambda k=tid: self.theme_requested.emit(k, None))
             self.theme_cards[tid] = card
-            grid.addWidget(card, idx // 2, idx % 2)
+            span = 2 if idx == n_themes - 1 and n_themes % 2 else 1
+            grid.addWidget(card, idx // 2, idx % 2, 1, span)
         tl.addLayout(grid)
 
         # Conditional Light / Dark variant toggle (for Liquid Metal background & Apple Light/Dark)

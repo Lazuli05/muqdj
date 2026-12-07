@@ -53,6 +53,7 @@ class MiniBar(QWidget):
         info = QVBoxLayout()
         info.setContentsMargins(0, 0, 0, 0)
         info.setSpacing(1)
+        info.setAlignment(Qt.AlignVCenter)
         self.title = label("Nothing playing")
         self.artist = label(
             "Press DJ to let the music pick itself" if state.dj_enabled else "Pick a song from Albums or Playlists",

@@ -86,8 +86,8 @@ class AeroSkin(Skin):
             p.setBrush(Qt.NoBrush)
             p.drawPath(sw)
         for fx, fy, fr, a in ((0.06, 0.5, 36, 0.9), (0.14, 0.64, 16, 0.8), (0.985, 0.52, 40, 0.85), (0.88, 0.32, 18, 0.8),
-                              (0.97, 0.46, 12, 0.7), (0.44, 0.08, 14, 0.7), (0.52, 0.6, 22, 0.6), (0.7, 0.9, 26, 0.8),
-                              (0.3, 0.92, 12, 0.7), (0.78, 0.55, 10, 0.6)):
+                              (0.97, 0.46, 12, 0.7), (0.44, 0.08, 14, 0.7), (0.52, 0.6, 22, 0.6),
+                              (0.78, 0.55, 10, 0.6)):
             bubble(p, QPointF(w * fx, h * fy), fr, a)
         for fx, fy, s in ((0.18, 0.1, 7), (0.9, 0.62, 6), (0.6, 0.06, 5)):
             p.fillPath(star4(QPointF(w * fx, h * fy), s), qc("#ffffff", 220))
@@ -404,7 +404,7 @@ class AeroSkin(Skin):
 #Sub, #Faint, #Crumb {{ color: #2b6584; }}
 #Section {{ color: #0a86c4; font-family: "Segoe UI"; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; }}
 #Glass, #Popover, #WelcomeCard, #InspectorCard, #AppleCard, #AeroStageCard {{ background: {glass}; border: 1px solid rgba(255,255,255,240); border-radius: 20px; }}
-QTableView, QTreeView, QListView {{ background: {glass}; alternate-background-color: rgba(255,255,255,70);
+QTableView, QTreeView, QListView {{ background: rgba(250,254,255,215); alternate-background-color: rgba(232,246,253,215);
     border: 1px solid rgba(255,255,255,240); border-radius: 18px; color: #08324d; }}
 QHeaderView::section {{ background: rgba(255,255,255,120); color: #2b6584; border: none; border-bottom: 1px solid rgba(58,166,216,90); padding: 6px 10px; }}
 QTableView::item:selected, QTreeView::item:selected {{ background: rgba(22,166,230,70); color: #08324d; }}

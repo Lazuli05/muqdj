@@ -90,6 +90,11 @@ class TaggerPanel(QWidget):
         bl.addWidget(self.progress, 3)
         bl.addWidget(self.stop)
         bl.addWidget(self.log_btn)
+        for w in (self.progress, self.stop):
+            sp = w.sizePolicy()
+            sp.setRetainSizeWhenHidden(True)
+            w.setSizePolicy(sp)
+            w.hide()
 
         # In embedded mode (header=True), place the bar at the TOP to avoid a double bottom bar with Player's MiniBar.
         if self._header_mode:
@@ -175,6 +180,8 @@ class TaggerPanel(QWidget):
 
     def _set_busy(self, busy: bool):
         self.stop.setEnabled(busy)
+        self.stop.setVisible(busy)
+        self.progress.setVisible(busy)
         self.review.set_busy(busy)
         self.history.set_busy(busy)
 

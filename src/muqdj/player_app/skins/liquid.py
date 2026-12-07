@@ -144,10 +144,6 @@ class LiquidSkin(Skin):
         else:
             p.fillRect(r, vgrad(0, h, [(0, "#fbfcfd"), (0.6, "#e6eaef"), (1, "#cdd4dc")]))
             p.fillRect(r, radial(QPointF(w * 0.5, h * 0.0), w * 0.7, [(0, qc("#ffffff", 220)), (1, qc("#ffffff", 0))]))
-        drops = render_chrome(int(w), int(h), [("circle", QPointF(w * fx, h * fy), rr) for fx, fy, rr in
-                                               ((0.012, 0.5, 18), (0.03, 0.555, 8), (0.99, 0.42, 22), (0.97, 0.47, 9))],
-                             k=14, bevel=12, shadow_a=0.3)
-        p.drawImage(r, drops)
 
     def _cached(self, key, fn):
         img = self._img_cache.get(key)

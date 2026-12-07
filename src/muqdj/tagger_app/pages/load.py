@@ -54,7 +54,7 @@ class DropZone(QFrame):
             wrap=True,
         )
         sub.setAlignment(Qt.AlignCenter)
-        sub.setMinimumHeight(60)
+        sub.setMinimumWidth(540)
         sub.setMaximumWidth(720)
         lay.addWidget(sub, 0, Qt.AlignHCenter)
         row = QHBoxLayout()
