@@ -59,7 +59,7 @@ class ModernSkin(Skin):
         p.drawLine(QPointF(r.right() - 0.5, r.top()), QPointF(r.right() - 0.5, r.bottom()))
 
     def nav_button_size(self, b):
-        return 84, 74
+        return 84, 66
 
     def tile(self, p: QPainter, r: QRectF, rad: float, lit=False, hover=False, down=False):
         path = rrect(r, rad)
@@ -101,10 +101,11 @@ class ModernSkin(Skin):
         win._side_lib_lbl.setFont(theme.body_font(11))
         colour_label(win._side_lib_lbl, FAINT)
         win._side_layout.setContentsMargins(14, 20, 14, 16)
-        win._side_tab_col.setSpacing(10)
+        win._side_tab_col.setSpacing(6)
 
     def frame_console(self, p, w, r):
-        rr = r.adjusted(46, 6, -46, -22)
+        m = 46 if r.width() > 1100 else 16
+        rr = r.adjusted(m, 6, -m, -22 if r.width() > 1100 else -14)
         rad = 32
         path = rrect(rr, rad)
         shadow(p, rr, rad, 18, 8, QColor(0, 0, 0, 190))
@@ -277,18 +278,15 @@ class ModernSkin(Skin):
         outer = box("v", parent=holder)
         body = box("h", (46, 36, 46, 14) if not compact else (22, 18, 22, 8), 52 if not compact else 22)
         page.vis.setFixedHeight(70 if not compact else 50)
-        body.addWidget(CoverColumn(page.cover, [page.vis], 12), 0)
+        body.addWidget(CoverColumn(page.cover, [page.vis, page.beat], 12), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
         right.addSpacing(16)
-        right.addWidget(page.beat)
-        page.beat.show()
-        right.addSpacing(14)
         right.addWidget(page.deck, 1)
         body.addLayout(right, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
-        self.build_console(page, console, (100, 22, 100, 34) if not compact else (70, 16, 70, 28), 6)
+        self.build_console(page, console, (100, 22, 100, 34) if not compact else (40, 14, 40, 22), 6)
         outer.addWidget(console)
 
     def style_minibar(self, mb):

@@ -193,14 +193,14 @@ class AppleSkin(Skin):
 
     def beat(self, p, m):
         r = QRectF(m.rect()).adjusted(0, 3, 0, -3)
-        n = 8
-        side = min(r.height(), 12.0)
+        n = 12
+        h = min(r.height(), 6.0)
         off = QColor(0, 0, 0, 30) if not self.dark() else QColor(255, 255, 255, 30)
         onc = self.ink()
         p.setPen(Qt.NoPen)
-        cells = beat_cells(m, QRectF(r.left(), r.top(), min(r.width(), 300), r.height()), n, 8, 0)
-        for s_, k, c, pitch, on in cells:
-            q = QRectF(c.x() - side / 2, c.y() - side / 2, side, side)
+        for s_, k, c, pitch, on in beat_cells(m, r, n, 10, 6):
+            w = pitch * 0.72
+            q = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
             p.setBrush(off)
             p.drawRoundedRect(q, 2, 2)
             if on > 0:
@@ -238,13 +238,10 @@ class AppleSkin(Skin):
         outer = box("v", parent=holder)
         body = box("h", (44, 30, 44, 26) if not compact else (20, 16, 20, 14), 44 if not compact else 20)
         page.vis.setFixedHeight(48 if not compact else 36)
-        body.addWidget(CoverColumn(page.cover, [page.vis], 8, 0.52), 0)
+        body.addWidget(CoverColumn(page.cover, [page.vis, page.beat], 8, 0.52), 0)
         right = box("v")
         right.addLayout(self.info_block(page, chips=True, spacing=3))
         right.addSpacing(14)
-        right.addWidget(page.beat)
-        page.beat.show()
-        right.addSpacing(16)
         card = SkinFrame("list")
         cl = box("v", (14, 12, 8, 6), 6, card)
         cl.addWidget(page.deck, 1)

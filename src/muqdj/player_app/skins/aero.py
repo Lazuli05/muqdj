@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 
 from .. import theme
-from .base import Skin, beat_cells, box, colour_label
+from .base import CoverColumn, Skin, beat_cells, box, colour_label
 from .paint import blur_image, bubble, hgrad, qc, radial, rrect, shadow, star4, vgrad
 
 INK = QColor("#08324d")
@@ -352,19 +352,14 @@ class AeroSkin(Skin):
         outer = box("v", parent=holder)
         body = box("h", (40, 24, 40, 4) if not compact else (20, 12, 20, 4), 30 if not compact else 14)
         page.cover.setMinimumSize(220, 220)
-        body.addWidget(page.cover, 5)
+        page.vis.setFixedHeight(64 if not compact else 48)
+        body.addWidget(CoverColumn(page.cover, [page.vis, page.beat], 4, 0.46), 0)
         card = SkinFrame("card", radius=26, tint=105)
         cl = box("v", (36, 30, 36, 30), 0, card)
         cl.addLayout(self.info_block(page))
         cl.addSpacing(10)
-        cl.addWidget(page.beat)
-        page.beat.show()
-        cl.addSpacing(6)
-        page.vis.setFixedHeight(64 if not compact else 48)
-        cl.addWidget(page.vis)
-        cl.addSpacing(10)
         cl.addWidget(page.deck, 1)
-        body.addWidget(card, 6)
+        body.addWidget(card, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
         cl2 = box("v", (48, 16, 48, 24), 4, console)

@@ -410,13 +410,10 @@ class Skin:
         outer = box("v", parent=holder)
         body = box("h", (40, 32, 40, 24) if not compact else (22, 18, 22, 14), 40 if not compact else 22)
         page.vis.setFixedHeight(72 if not compact else 54)
-        body.addWidget(CoverColumn(page.cover, [page.vis] if self.show_vis else []), 0)
+        body.addWidget(CoverColumn(page.cover, [page.vis, page.beat] if self.show_vis else [page.beat]), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
         right.addSpacing(10)
-        right.addWidget(page.beat)
-        page.beat.show()
-        right.addSpacing(12)
         right.addWidget(page.deck, 1)
         body.addLayout(right, 1)
         outer.addLayout(body, 1)
@@ -499,10 +496,14 @@ class CoverColumn(QWidget):
     def _below_h(self) -> int:
         return sum(w.height() if w.maximumHeight() > 4000 else w.maximumHeight() for w in self.below) +             self.spacing * len(self.below)
 
+    def _refl(self) -> float:
+        f = getattr(self.cover, "_eff_reflection", None)
+        return float(f()) if f is not None else 0.0
+
     def _side(self, h: int) -> int:
         par = self.parentWidget()
         cap = int(par.width() * self.max_share) if par is not None and par.width() > 0 else 600
-        return max(160, min(h - self._below_h(), cap))
+        return max(160, min(int((h - self._below_h()) / (1 + self._refl())), cap))
 
     def sizeHint(self):
         return QSize(self._side(max(self.height(), 300)), 300)
@@ -514,8 +515,9 @@ class CoverColumn(QWidget):
         super().resizeEvent(e)
         h = self.height()
         side = min(self.width(), self._side(h))
-        self.cover.setGeometry(0, 0, self.width(), side)
-        y = side + self.spacing
+        cover_h = int(round(side * (1 + self._refl())))
+        self.cover.setGeometry(0, 0, self.width(), cover_h)
+        y = cover_h + self.spacing
         for w in self.below:
             wh = w.maximumHeight() if w.maximumHeight() < 4000 else 60
             w.setGeometry(0, y, self.width(), wh)
