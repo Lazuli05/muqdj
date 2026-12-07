@@ -253,16 +253,20 @@ class SettingsPage(QWidget):
         al.addWidget(label("AUDIO & PLAYBACK", "Section"))
 
         xf_row = QHBoxLayout()
+        xf_row.setSpacing(12)
         xf_row.addWidget(label("Crossfade between songs"))
         xf_row.addStretch(1)
-        self.xf_val = label("3.0s", "Sub")
-        xf_row.addWidget(self.xf_val)
-        al.addLayout(xf_row)
         self.xf_slider = QSlider(Qt.Horizontal)
         self.xf_slider.setRange(0, 16)
+        self.xf_slider.setFixedWidth(220)
         self.xf_slider.setCursor(Qt.PointingHandCursor)
         self.xf_slider.valueChanged.connect(self._on_xf)
-        al.addWidget(self.xf_slider)
+        xf_row.addWidget(self.xf_slider)
+        self.xf_val = label("3.0s", "Sub")
+        self.xf_val.setFixedWidth(40)
+        self.xf_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        xf_row.addWidget(self.xf_val)
+        al.addLayout(xf_row)
 
         rg_row = QHBoxLayout()
         rg_row.addWidget(label("ReplayGain loudness normalization"))
@@ -303,13 +307,14 @@ class SettingsPage(QWidget):
 
         # --- 4. AI DJ ENGINE (DJ build only!) ---
         self._dj_sliders: dict[str, QSlider] = {}
+        self._dj_vals: dict[str, QLabel] = {}
         self._dj_presets: dict[str, QPushButton] = {}
         if state.dj_enabled:
             d_card = QFrame()
             d_card.setObjectName("Glass")
             dl = QVBoxLayout(d_card)
             dl.setContentsMargins(22, 18, 22, 18)
-            dl.setSpacing(10)
+            dl.setSpacing(12)
             dhead = QHBoxLayout()
             dhead.addWidget(label("AI DJ ENGINE", "Section"))
             dhead.addStretch(1)
@@ -333,23 +338,49 @@ class SettingsPage(QWidget):
             prow.addStretch(1)
             dl.addLayout(prow)
 
-            for key, title, lo, hi in (
+            knob_grid = QGridLayout()
+            knob_grid.setContentsMargins(0, 4, 0, 0)
+            knob_grid.setHorizontalSpacing(36)
+            knob_grid.setVerticalSpacing(14)
+            knobs = (
                 ("variety", "Variety", "Safe picks", "Adventurous"),
                 ("drift", "Drift", "Stay near seed", "Wander off"),
                 ("seamless", "Seamless Transitions", "Any order", "Smooth blends"),
                 ("artist_mix", "Artist Mix", "Same artists OK", "Always switch"),
-            ):
-                row_l = QHBoxLayout()
-                row_l.addWidget(label(title))
-                row_l.addStretch(1)
-                row_l.addWidget(label(f"{lo}  ↔  {hi}", "Faint"))
-                dl.addLayout(row_l)
+            )
+            for idx, (key, title, lo, hi) in enumerate(knobs):
+                cell = QWidget()
+                cell.setMaximumWidth(340)
+                cl = QVBoxLayout(cell)
+                cl.setContentsMargins(0, 0, 0, 0)
+                cl.setSpacing(4)
+
+                top_r = QHBoxLayout()
+                top_r.setContentsMargins(0, 0, 0, 0)
+                top_r.addWidget(label(title))
+                top_r.addStretch(1)
+                val_lbl = label("50%", "Faint")
+                self._dj_vals[key] = val_lbl
+                top_r.addWidget(val_lbl)
+                cl.addLayout(top_r)
+
                 sl = QSlider(Qt.Horizontal)
                 sl.setRange(0, 100)
                 sl.setCursor(Qt.PointingHandCursor)
                 sl.valueChanged.connect(self._on_dj_slider)
                 self._dj_sliders[key] = sl
-                dl.addWidget(sl)
+                cl.addWidget(sl)
+
+                ends = QHBoxLayout()
+                ends.setContentsMargins(0, 0, 0, 0)
+                ends.addWidget(label(lo, "Faint"))
+                ends.addStretch(1)
+                ends.addWidget(label(hi, "Faint"))
+                cl.addLayout(ends)
+
+                knob_grid.addWidget(cell, idx // 2, idx % 2)
+            knob_grid.setColumnStretch(2, 1)
+            dl.addLayout(knob_grid)
             root.addWidget(d_card)
 
         root.addStretch(1)
@@ -373,6 +404,9 @@ class SettingsPage(QWidget):
     def _on_dj_slider(self):
         if not self._dj_sliders:
             return
+        for k, sl in self._dj_sliders.items():
+            if k in self._dj_vals:
+                self._dj_vals[k].setText(f"{sl.value()}%")
         s = DJSettings(**{k: sl.value() / 100.0 for k, sl in self._dj_sliders.items()})
         self.state.set_dj_settings(s)
         self._sync_dj_presets(s)
@@ -398,9 +432,12 @@ class SettingsPage(QWidget):
     def _sync_dj(self):
         s = self.state.dj_settings
         for key, sl in self._dj_sliders.items():
+            val = int(round(getattr(s, key) * 100))
             sl.blockSignals(True)
-            sl.setValue(int(round(getattr(s, key) * 100)))
+            sl.setValue(val)
             sl.blockSignals(False)
+            if key in self._dj_vals:
+                self._dj_vals[key].setText(f"{val}%")
         self._sync_dj_presets(s)
 
     def refresh(self):

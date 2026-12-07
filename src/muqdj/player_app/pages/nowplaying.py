@@ -405,9 +405,10 @@ class ModeChips(QWidget):
 
 
 class QueueListWidget(QListWidget):
-    """Drag-to-reorder queue list that notifies PlayerState when items move."""
+    """Drag-to-reorder queue list that notifies PlayerState when items move and detects empty-area clicks."""
 
     reordered = Signal(int, int)
+    empty_clicked = Signal()
 
     def __init__(self):
         super().__init__()
@@ -420,6 +421,43 @@ class QueueListWidget(QListWidget):
         self.verticalScrollBar().setSingleStep(16)
         self.smooth = SmoothScroll(self, step=90)
         self._drag_row = -1
+        self._pressed_empty = False
+        self._empty_clickable = True
+        self.viewport().setMouseTracking(True)
+
+    def set_empty_clickable(self, enabled: bool):
+        self._empty_clickable = enabled
+        if not enabled:
+            self.viewport().unsetCursor()
+
+    def _is_song_at(self, pos: QPoint) -> bool:
+        it = self.itemAt(pos)
+        return it is not None and bool(it.flags() & Qt.ItemIsEnabled)
+
+    def mouseMoveEvent(self, e):
+        if self._empty_clickable:
+            self.viewport().setCursor(
+                Qt.ArrowCursor if self._is_song_at(e.position().toPoint()) else Qt.PointingHandCursor
+            )
+        super().mouseMoveEvent(e)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self._empty_clickable and not self._is_song_at(e.position().toPoint()):
+            self._pressed_empty = True
+            e.accept()
+            return
+        self._pressed_empty = False
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._pressed_empty and e.button() == Qt.LeftButton:
+            self._pressed_empty = False
+            if self._empty_clickable and not self._is_song_at(e.position().toPoint()):
+                self.empty_clicked.emit()
+                e.accept()
+                return
+        self._pressed_empty = False
+        super().mouseReleaseEvent(e)
 
     def startDrag(self, actions):
         self._drag_row = self.currentRow()
@@ -444,6 +482,7 @@ class _FlipHeaderBar(QFrame):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click anywhere on this bar to flip back to album cover")
         self._hovered = False
+        self._pressed = False
         self.apply_style()
 
     def apply_style(self):
@@ -466,11 +505,21 @@ class _FlipHeaderBar(QFrame):
         self.apply_style()
         super().leaveEvent(e)
 
-    def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
-            self.clicked.emit()
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._pressed = True
             e.accept()
             return
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._pressed and e.button() == Qt.LeftButton:
+            self._pressed = False
+            if self.rect().contains(e.position().toPoint()):
+                self.clicked.emit()
+            e.accept()
+            return
+        self._pressed = False
         super().mouseReleaseEvent(e)
 
 
@@ -639,12 +688,16 @@ class CoverBackPanel(QFrame):
         self.list.setStyleSheet("QListWidget { padding: 0 8px; } QListWidget::item { padding: 0; margin: 0; }")
         self.list.itemDoubleClicked.connect(self._activated)
         self.list.reordered.connect(self._reordered)
+        self.list.empty_clicked.connect(self._on_header_click)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
 
+        self._bg_pressed = False
         if standalone:
             self.set_swap_mode(None)
+        else:
+            self.setCursor(Qt.PointingHandCursor)
 
         state.queue_changed.connect(self.refresh)
         state.track_changed.connect(lambda _: self.refresh())
@@ -652,9 +705,29 @@ class CoverBackPanel(QFrame):
         state.mode_changed.connect(self.refresh)
         self.refresh()
 
+    def _can_flip(self) -> bool:
+        return (not self._standalone) or (self._swap_hint is not None)
+
     def _on_header_click(self):
-        if not self._standalone or self._swap_hint is not None:
+        if self._can_flip():
             self.flip_back.emit()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self._can_flip():
+            self._bg_pressed = True
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._bg_pressed and e.button() == Qt.LeftButton:
+            self._bg_pressed = False
+            if self._can_flip() and self.rect().contains(e.position().toPoint()):
+                self.flip_back.emit()
+            e.accept()
+            return
+        self._bg_pressed = False
+        super().mouseReleaseEvent(e)
 
     def set_swap_mode(self, swap_hint: str | None):
         """Configure standalone header: None = static Queue header; str = clickable swap bar."""
@@ -663,10 +736,12 @@ class CoverBackPanel(QFrame):
             clickable = swap_hint is not None
             self.chev.setVisible(False)
             self.flip_hint.setVisible(clickable)
+            self.list.set_empty_clickable(clickable)
+            self.setCursor(Qt.PointingHandCursor if clickable else Qt.ArrowCursor)
             if clickable:
                 self.flip_hint.setText(swap_hint)
                 self.header_bar.setCursor(Qt.PointingHandCursor)
-                self.header_bar.setToolTip("Click header to switch between Queue and Lyrics")
+                self.header_bar.setToolTip("Click header or empty space to switch between Queue and Lyrics")
             else:
                 self.header_bar.setCursor(Qt.ArrowCursor)
                 self.header_bar.setToolTip("")
