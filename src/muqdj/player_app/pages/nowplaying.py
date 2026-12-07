@@ -406,11 +406,18 @@ class ModeChips(QWidget):
         )
 
 
+def remove_rect(row: QRectF) -> QRectF:
+    r = row.adjusted(4, 2, -4, -2)
+    return QRectF(r.right() - 30, r.center().y() - 12, 24, 24)
+
+
 class QueueListWidget(QListWidget):
-    """Drag-to-reorder queue list that notifies PlayerState when items move and detects empty-area clicks."""
+    """Drag-to-reorder queue list that notifies PlayerState when items move and detects empty-area clicks.
+    Rows marked removable get an x on the right that drops them from the queue."""
 
     reordered = Signal(int, int)
     empty_clicked = Signal()
+    remove_clicked = Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -425,7 +432,24 @@ class QueueListWidget(QListWidget):
         self._drag_row = -1
         self._pressed_empty = False
         self._empty_clickable = True
+        self.x_hover = -1
         self.viewport().setMouseTracking(True)
+
+    def _x_row(self, pos: QPoint) -> int:
+        it = self.itemAt(pos)
+        if it is None:
+            return -1
+        meta = it.data(Qt.UserRole + 1)
+        if not meta or not meta.get("removable"):
+            return -1
+        rect = QRectF(self.visualItemRect(it))
+        return self.row(it) if remove_rect(rect).adjusted(-3, -3, 3, 3).contains(QPointF(pos)) else -1
+
+    def leaveEvent(self, e):
+        if self.x_hover != -1:
+            self.x_hover = -1
+            self.viewport().update()
+        super().leaveEvent(e)
 
     def set_empty_clickable(self, enabled: bool):
         self._empty_clickable = enabled
@@ -437,6 +461,14 @@ class QueueListWidget(QListWidget):
         return it is not None and bool(it.flags() & Qt.ItemIsEnabled)
 
     def mouseMoveEvent(self, e):
+        xr = self._x_row(e.position().toPoint())
+        if xr != self.x_hover:
+            self.x_hover = xr
+            self.viewport().update()
+        if xr >= 0:
+            self.viewport().setCursor(Qt.PointingHandCursor)
+            super().mouseMoveEvent(e)
+            return
         if self._empty_clickable:
             self.viewport().setCursor(
                 Qt.ArrowCursor if self._is_song_at(e.position().toPoint()) else Qt.PointingHandCursor
@@ -444,12 +476,25 @@ class QueueListWidget(QListWidget):
         super().mouseMoveEvent(e)
 
     def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            xr = self._x_row(e.position().toPoint())
+            if xr >= 0:
+                self.x_hover = -1
+                self.remove_clicked.emit(xr)
+                e.accept()
+                return
         if e.button() == Qt.LeftButton and self._empty_clickable and not self._is_song_at(e.position().toPoint()):
             self._pressed_empty = True
             e.accept()
             return
         self._pressed_empty = False
         super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        if self._x_row(e.position().toPoint()) >= 0:
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._pressed_empty and e.button() == Qt.LeftButton:
@@ -568,6 +613,21 @@ class _CoverTrackDelegate(QStyledItemDelegate):
         sub = meta.get("sub", "")
         right = meta.get("right", "")
         right_pill = bool(meta.get("right_pill"))
+        removable = bool(meta.get("removable"))
+        x_hot = removable and getattr(option.widget, "x_hover", -1) == index.row()
+        if removable:
+            xr = remove_rect(QRectF(option.rect))
+            if x_hot:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 90, 110, 46 if t.is_light else 60))
+                p.drawEllipse(xr.center(), 11, 11)
+            xc = QColor("#e0384f") if x_hot else (QColor(t.muted) if hovered else QColor(t.faint))
+            p.setPen(QPen(xc, 1.6, Qt.SolidLine, Qt.RoundCap))
+            c = xr.center()
+            a = 4.2
+            p.drawLine(QPointF(c.x() - a, c.y() - a), QPointF(c.x() + a, c.y() + a))
+            p.drawLine(QPointF(c.x() - a, c.y() + a), QPointF(c.x() + a, c.y() - a))
+            r = r.adjusted(0, 0, -30, 0)
 
         rf = theme.body_font(10 if right_pill else 12, QFont.DemiBold if right_pill else QFont.Normal)
         rfm = QFontMetrics(rf)
@@ -691,6 +751,7 @@ class CoverBackPanel(QFrame):
         self.list.itemDoubleClicked.connect(self._activated)
         self.list.reordered.connect(self._reordered)
         self.list.empty_clicked.connect(self._on_header_click)
+        self.list.remove_clicked.connect(self._remove_row)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
@@ -765,7 +826,7 @@ class CoverBackPanel(QFrame):
         self.list.viewport().update()
 
     def _add_row(self, payload, prefix: str, title: str, sub: str = "", right: str = "",
-                 *, cur: bool = False, past: bool = False, right_pill: bool = False):
+                 *, cur: bool = False, past: bool = False, right_pill: bool = False, removable: bool = False):
         it = QListWidgetItem(title)
         it.setData(Qt.UserRole, payload)
         it.setData(Qt.UserRole + 1, {
@@ -776,6 +837,7 @@ class CoverBackPanel(QFrame):
             "cur": cur,
             "past": past,
             "right_pill": right_pill,
+            "removable": removable,
         })
         self.list.addItem(it)
 
@@ -802,14 +864,16 @@ class CoverBackPanel(QFrame):
                 t = s.tracks.get(tid)
                 if not t:
                     continue
-                self._add_row(("queue", s.pos + offset, tid), f"{offset}", t.title, t.artist or "Unknown artist", fmt_time(t.duration))
+                self._add_row(("queue", s.pos + offset, tid), f"{offset}", t.title, t.artist or "Unknown artist", fmt_time(t.duration),
+                              removable=True)
 
             for rank, (tid, reason) in enumerate(s.dj_lookahead, start=1):
                 t = s.tracks.get(tid)
                 if not t:
                     continue
                 badge = f"{reason.vibe_pct}% match"
-                self._add_row(("lookahead", tid), f"+{rank}", t.title, t.artist or "Unknown artist", badge, right_pill=True)
+                self._add_row(("lookahead", tid), f"+{rank}", t.title, t.artist or "Unknown artist", badge, right_pill=True,
+                              removable=True)
 
             if self.list.count() == 0:
                 empty = QListWidgetItem("Press DJ to start an AI mix")
@@ -853,6 +917,7 @@ class CoverBackPanel(QFrame):
                         fmt_time(t.duration),
                         cur=is_cur,
                         past=idx < s.pos,
+                        removable=idx > s.pos,
                     )
             else:
                 self._mode = "queue"
@@ -882,6 +947,16 @@ class CoverBackPanel(QFrame):
             idx = data[1]
             if self._album_ids and 0 <= idx < len(self._album_ids):
                 self.state.play_list(self._album_ids, start=idx, mode="album")
+
+    def _remove_row(self, row: int):
+        it = self.list.item(row)
+        data = it.data(Qt.UserRole) if it else None
+        if not data:
+            return
+        if data[0] == "queue":
+            self.state.remove_from_queue([data[1]])
+        elif data[0] == "lookahead":
+            self.state.remove_dj_pick(data[1])
 
     def _reordered(self, src: int, dst: int):
         if self._mode == "queue":

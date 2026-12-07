@@ -276,6 +276,7 @@ class PlayerState(QObject):
         self.dj_reason: DJPickReason | None = None
         self.dj_history: list[int] = []
         self.dj_lookahead: list[tuple[int, DJPickReason]] = []
+        self._dj_rejected: set[int] = set()
 
         self.volume: float = min(1.0, max(0.0, float(self.settings.value("volume", 0.8))))
         self.muted: bool = str(self.settings.value("muted", "false")).lower() == "true"
@@ -394,6 +395,7 @@ class PlayerState(QObject):
         self.dj_reason = None
         self.dj_history.clear()
         self.dj_lookahead.clear()
+        self._dj_rejected.clear()
         self._play_recorded_tid = None
         self._max_pos_ms = 0
         self._missing_streak = 0
@@ -998,6 +1000,7 @@ class PlayerState(QObject):
         playing = cur is not None and self.media.playbackState() != QMediaPlayer.StoppedState
         self.dj.reset()
         self.dj_history.clear()
+        self._dj_rejected.clear()
         self.dj_reason = None
         if playing and cur not in self.encoded:
             seed = self.dj.random_track()
@@ -1093,22 +1096,47 @@ class PlayerState(QObject):
         self.refresh_dj_lookahead()
         self.queue_changed.emit()
 
-    def refresh_dj_lookahead(self, extra_exclude: set[int] | None = None):
+    def _dj_peek_base(self) -> tuple[int | None, int | None]:
         if not self.dj_on or self.dj is None or len(self.encoded) < 2:
-            self.dj_lookahead = []
-            self.dj_lookahead_changed.emit()
-            return
+            return None, None
         cur = self.current()
         base = cur if cur in self.encoded else (self.seed if self.seed in self.encoded else None)
+        if base is None:
+            return None, None
+        return base, (self.seed if self.seed in self.encoded else base)
+
+    def _dj_avoid(self, extra: set[int]) -> set[int]:
+        upcoming = set(self.queue[self.pos + 1 :]) if self.pos >= 0 else set()
+        excl = upcoming | extra
+        rejected = {t for t in self._dj_rejected if t in self.encoded}
+        if len(self.encoded) > len(excl | rejected) + 3:
+            excl |= rejected
+        return excl
+
+    def refresh_dj_lookahead(self, extra_exclude: set[int] | None = None):
+        base, seed = self._dj_peek_base()
         if base is None:
             self.dj_lookahead = []
             self.dj_lookahead_changed.emit()
             return
-        seed = self.seed if self.seed in self.encoded else base
-        upcoming = set(self.queue[self.pos + 1 :]) if self.pos >= 0 else set()
-        excl = upcoming | set(extra_exclude or ())
-        self.dj_lookahead = self.dj.peek_next(base, seed, count=3, exclude=excl)
+        self.dj_lookahead = self.dj.peek_next(base, seed, count=3, exclude=self._dj_avoid(set(extra_exclude or ())))
         self.dj_lookahead_changed.emit()
+
+    def remove_dj_pick(self, tid: int):
+        if not any(t == tid for t, _ in self.dj_lookahead):
+            return
+        self._dj_rejected.add(tid)
+        keep = [(t, r) for t, r in self.dj_lookahead if t != tid]
+        base, seed = self._dj_peek_base()
+        if base is not None:
+            start = keep[-1][0] if keep and keep[-1][0] in self.encoded else base
+            more = self.dj.peek_next(start, seed, count=3 - len(keep),
+                                     exclude=self._dj_avoid({t for t, _ in keep} | {tid}))
+            keep += more[: 3 - len(keep)]
+        self.dj_lookahead = keep
+        self.dj_lookahead_changed.emit()
+        title = self.tracks[tid].title if tid in self.tracks else "song"
+        self.toast.emit(f"DJ will skip {title}")
 
     def reroll_dj_lookahead(self):
         if not self.dj_on:
@@ -1131,7 +1159,8 @@ class PlayerState(QObject):
         cur = self.current()
         seed = self.seed if self.seed in self.encoded else cur
         if cur in self.encoded:
-            return self.dj.next_with_reason(cur, seed if seed in self.encoded else cur)
+            avoid = self._dj_avoid(set())
+            return self.dj.next_with_reason(cur, seed if seed in self.encoded else cur, exclude=avoid or None)
         if self.seed in self.encoded:
             return self.dj.next_with_reason(self.seed, self.seed)
         return self.dj.random_track(), None
