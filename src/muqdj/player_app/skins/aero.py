@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap
 
 from .. import theme
-from .base import Skin, box, colour_label
+from .base import Skin, beat_cells, box, colour_label
 from .paint import blur_image, bubble, hgrad, qc, radial, rrect, shadow, star4, vgrad
 
 INK = QColor("#08324d")
@@ -25,6 +25,7 @@ class AeroSkin(Skin):
     top_height = 64
     minibar_height = 88
     seek_height = 24
+    beat_height = 30
     volume_size = (104, 24)
     cover_reflection = 0.22
     cover_valign = "top"
@@ -193,6 +194,10 @@ class AeroSkin(Skin):
         if b.role == "play":
             c = r.center()
             rad = min(r.width(), r.height()) / 2 - 6
+            if self.kick > 0.05:
+                p.setPen(Qt.NoPen)
+                p.setBrush(radial(c, rad * 1.6, [(0.6, qc("#9ff0ff", int(200 * self.kick))), (1, qc("#9ff0ff", 0))]))
+                p.drawEllipse(c, rad * 1.6, rad * 1.6)
             self.gel_ball(p, c, rad, GEL, hover, down)
             self.draw_icon(p, b, r, QColor("#ffffff"), 0.36)
             return
@@ -327,6 +332,20 @@ class AeroSkin(Skin):
     def vis_colours(self):
         return QColor("#16a6e6"), QColor("#7fdc62")
 
+    def beat(self, p, m):
+        r = QRectF(m.rect()).adjusted(0, 1, 0, -1)
+        for side, k, c, pitch, on in beat_cells(m, r, 9, 18, 6):
+            base = min(pitch * 0.32, r.height() * 0.2)
+            rad = base * (1.0 + 0.9 * on)
+            if on > 0:
+                p.setPen(Qt.NoPen)
+                p.setBrush(radial(c, rad * 2.2, [(0, qc("#7fe6ff", int(120 * on))), (1, qc("#7fe6ff", 0))]))
+                p.drawEllipse(c, rad * 2.2, rad * 2.2)
+            bubble(p, c, rad, 0.55 + 0.45 * on, "#16a6e6" if k < 6 else "#36b53a")
+        c = r.center()
+        rad = r.height() * (0.28 + 0.14 * self.kick)
+        self.gel_ball(p, c, rad, GEL, ring=False)
+
     def layout_player(self, page, holder, compact):
         from ..widgets import SkinFrame
 
@@ -337,11 +356,14 @@ class AeroSkin(Skin):
         card = SkinFrame("card", radius=26, tint=105)
         cl = box("v", (36, 30, 36, 30), 0, card)
         cl.addLayout(self.info_block(page))
-        cl.addSpacing(14)
-        page.vis.setFixedHeight(80 if not compact else 56)
+        cl.addSpacing(10)
+        cl.addWidget(page.beat)
+        page.beat.show()
+        cl.addSpacing(6)
+        page.vis.setFixedHeight(64 if not compact else 48)
         cl.addWidget(page.vis)
         cl.addSpacing(10)
-        cl.addWidget(page.lyrics, 1)
+        cl.addWidget(page.deck, 1)
         body.addWidget(card, 6)
         outer.addLayout(body, 1)
         console = SkinFrame("console")

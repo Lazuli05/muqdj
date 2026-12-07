@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 
 from .. import theme
-from .base import Skin, box, colour_label
+from .base import CoverColumn, Skin, box, colour_label
 from .paint import qc, rrect, shadow
 
 
@@ -160,15 +160,16 @@ class StandardSkin(Skin):
 
         outer = box("v", parent=holder)
         body = box("h", (40, 34, 40, 22) if not compact else (22, 18, 22, 12), 40 if not compact else 22)
-        body.addWidget(page.cover, 5)
+        page.vis.setFixedHeight(64 if not compact else 50)
+        body.addWidget(CoverColumn(page.cover, [page.vis], 14), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
-        right.addSpacing(18)
-        page.vis.setFixedHeight(76 if not compact else 58)
-        right.addWidget(page.vis)
+        right.addSpacing(12)
+        right.addWidget(page.beat)
+        page.beat.show()
         right.addSpacing(14)
-        right.addWidget(page.lyrics, 1)
-        body.addLayout(right, 6)
+        right.addWidget(page.deck, 1)
+        body.addLayout(right, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
         self.build_console(page, console, (24, 10, 24, 10), 2)

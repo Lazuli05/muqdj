@@ -660,18 +660,26 @@ class _GlowLayer(QWidget):
 
 
 class BeatMeter(QWidget):
-    """Kick on the left, snare on the right: pills either side of centre that spike on beats."""
-
-    NODES = 7
+    """Kick and snare levels pulled from the spectrum. The skin draws it, and kicks also pulse
+    whatever widgets are listed in pulse_targets (the play button by default)."""
 
     def __init__(self, vis: Visualizer):
         super().__init__()
         self.vis = vis
         self.level = np.zeros(2, np.float32)
+        self.pulse_targets: list[QWidget] = []
         self.setFixedHeight(36)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         vis._beat_cb = self.wake
+
+    @property
+    def kick(self) -> float:
+        return float(self.level[0])
+
+    @property
+    def snare(self) -> float:
+        return float(self.level[1])
 
     def wake(self):
         if self.isVisible() and (self.vis.playing or float(self.level.max()) > 0.002):
@@ -685,6 +693,7 @@ class BeatMeter(QWidget):
     def hideEvent(self, e):
         super().hideEvent(e)
         self.timer.stop()
+        self._publish(0.0, 0.0)
 
     def _band(self, i: int, lo: int, hi: int, ratio: float, gain: float) -> float:
         f = self.vis.frames
@@ -693,19 +702,30 @@ class BeatMeter(QWidget):
         avg = float(past.mean()) if len(past) else now
         return min(1.0, max(0.0, 0.22 * now + gain * max(0.0, now - avg * ratio)))
 
+    def _publish(self, kick: float, snare: float):
+        sk = theme.skin()
+        sk.kick, sk.snare = kick, snare
+        for w in self.pulse_targets:
+            try:
+                w.update()
+            except RuntimeError:
+                pass
+
     def _tick(self):
         if not self.isVisible():
             self.timer.stop()
             return
         i = self.vis.current_frame()
-        if i >= 0:
+        if i >= 0 and self.vis.frames is not None:
             target = np.array([self._band(i, 0, 3, 1.08, 1.7), self._band(i, 4, 10, 1.0, 5.0)], np.float32)
         else:
             target = np.zeros(2, np.float32)
         self.level = np.maximum(target, np.maximum(0.0, self.level - 0.07))
+        self._publish(self.kick, self.snare)
         self.update()
         if not self.vis.playing and float(self.level.max()) < 0.002:
             self.level.fill(0.0)
+            self._publish(0.0, 0.0)
             self.update()
             self.timer.stop()
 
@@ -713,47 +733,7 @@ class BeatMeter(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
-        t = theme.active_theme()
-        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        mid, cy = r.center().x(), r.center().y()
-        n = self.NODES
-        pad_lr = 18.0 if t.id == "tuner" else 6.0
-        center_gap = 26.0 if t.id == "tuner" else 10.0
-        pitch = max(4.0, (r.width() / 2.0 - center_gap - pad_lr) / n)
-        w = min(pitch * 0.34, 9.0)
-        hot = QColor("#ff4f8b")
-        p.setPen(Qt.NoPen)
-        for side, sign in ((0, -1), (1, 1)):
-            fill = float(self.level[side]) * n
-            for k in range(n):
-                h = r.height() * (0.36 + 0.60 * (k + 1) / n)
-                x = mid + sign * (center_gap + (k + 0.5) * pitch) - w / 2.0
-                node = QRectF(x, cy - h / 2.0, w, h)
-                on = max(0.0, min(1.0, fill - k))
-                c = _mix([QColor(self.vis.accent), hot], max(0.0, (k - n * 0.6) / (n * 0.4)))
-                if on > 0:
-                    glow = QRadialGradient(node.center(), h * 0.75)
-                    glow.setColorAt(0, shade(c, int(70 * on)))
-                    glow.setColorAt(1, shade(c, 0))
-                    p.setBrush(glow)
-                    p.drawEllipse(node.center(), h * 0.75, h * 0.75)
-                g = QLinearGradient(node.topLeft(), node.bottomLeft())
-                g.setColorAt(0, shade(c.lighter(150), int(28 + 227 * on)))
-                g.setColorAt(1, shade(c, int(22 + 233 * on)))
-                p.setBrush(g)
-                p.drawRoundedRect(node, w / 2.0, w / 2.0)
-
-        if t.id == "tuner":
-            f = theme.display_font(7, 1.0)
-            p.setFont(f)
-            p.setPen(QColor(t.faint))
-            p.drawText(QRectF(r.left(), r.top(), pad_lr - 2, r.height()), Qt.AlignCenter, "L")
-            p.drawText(QRectF(r.right() - pad_lr + 2, r.top(), pad_lr - 2, r.height()), Qt.AlignCenter, "R")
-            p.setPen(shade(QColor(self.vis.accent), 175))
-            p.drawText(QRectF(mid - center_gap + 2, r.top(), (center_gap - 2) * 2, r.height()), Qt.AlignCenter, "BEAT")
-        else:
-            p.setBrush(shade(self.vis.accent, 160))
-            p.drawEllipse(QPointF(mid, cy), 2.4, 2.4)
+        theme.skin().beat(p, self)
 
 
 def _mix(cols: list[QColor], t: float) -> QColor:

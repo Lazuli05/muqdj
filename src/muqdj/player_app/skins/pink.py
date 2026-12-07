@@ -11,7 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QTransform
 
 from .. import theme
-from .base import Skin, box, colour_label
+from .base import CoverColumn, Skin, beat_cells, box, colour_label
 from .paint import heart_path, qc, radial, rrect, shadow, star4, star5, strawberry_path, vgrad
 
 PINK = QColor("#f0569a")
@@ -156,6 +156,7 @@ def strawberry(p: QPainter, c: QPointF, s: float, hover=False, down=False):
 
 class PinkSkin(Skin):
     id = "pink"
+    beat_height = 30
     nav = "top"
     top_height = 56
     minibar_height = 86
@@ -252,7 +253,7 @@ class PinkSkin(Skin):
         r = QRectF(b.rect())
         on, down, hover, en = b.isChecked(), b.isDown(), b.hover, b.isEnabled()
         if b.role == "play":
-            s = min(r.width(), r.height()) * 0.72
+            s = min(r.width(), r.height()) * (0.72 + 0.08 * self.kick)
             c = QPointF(r.center().x(), r.center().y() + s * 0.02)
             strawberry(p, c, s, hover, down)
             isz = int(s * 0.34)
@@ -448,26 +449,50 @@ class PinkSkin(Skin):
     def vis_colours(self):
         return QColor("#f0569a"), QColor("#ffb3d1")
 
+    def beat(self, p, m):
+        r = QRectF(m.rect()).adjusted(0, 2, 0, -2)
+        span = QRectF(r.left(), r.top(), min(r.width(), 440), r.height())
+        cols = ["#ffc2dc", "#ffa8cc", "#ff8fbe", "#ff74ae", "#f9579d", "#ee3d8c", "#de2a7a"]
+        for side, k, c, pitch, on in beat_cells(m, span, 7, 22, 4):
+            s_ = min(pitch * 0.8, r.height() * 0.55) * (0.75 + 0.35 * on)
+            path = heart_path(QPointF(c.x(), c.y() + s_ * 0.06), s_)
+            p.fillPath(path, QColor("#fde3ee"))
+            if on > 0:
+                p.fillPath(path, qc(cols[k], int(255 * on)))
+            p.setPen(QPen(qc(DEEP, 90), 0.9))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        mid = QPointF(span.center().x(), span.center().y() + 1)
+        big = r.height() * (0.62 + 0.3 * self.kick)
+        path = heart_path(mid, big)
+        p.fillPath(path, PINK)
+        p.setPen(QPen(DEEP, 1.1))
+        p.drawPath(path)
+        p.setPen(Qt.NoPen)
+        p.setBrush(qc("#ffffff", 170))
+        p.drawEllipse(QPointF(mid.x() - big * 0.18, mid.y() - big * 0.12), big * 0.09, big * 0.06)
+
     def layout_player(self, page, holder, compact):
         from ..widgets import SkinFrame
 
         outer = box("v", parent=holder)
         body = box("h", (92, 22, 36, 4) if not compact else (76, 12, 16, 4), 34 if not compact else 16)
         page.cover.setMinimumSize(220, 220)
-        body.addWidget(page.cover, 5)
+        page.vis.setFixedHeight(60 if not compact else 46)
+        body.addWidget(CoverColumn(page.cover, [page.vis], 6), 0)
         right = box("v")
         info = SkinFrame("info", title=page.title)
         il = box("v", (4, 6, 4, 0), 0, info)
         il.addLayout(self.info_block(page))
         right.addWidget(info)
-        right.addSpacing(6)
+        right.addWidget(page.beat)
+        page.beat.show()
+        right.addSpacing(4)
         card = SkinFrame("card")
-        cl = box("v", (34, 36, 34, 28), 8, card)
-        page.vis.setFixedHeight(70 if not compact else 52)
-        cl.addWidget(page.vis)
-        cl.addWidget(page.lyrics, 1)
+        cl = box("v", (30, 30, 30, 24), 8, card)
+        cl.addWidget(page.deck, 1)
         right.addWidget(card, 1)
-        body.addLayout(right, 6)
+        body.addLayout(right, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
         cl2 = box("v", (112, 18, 50, 20), 2, console)

@@ -116,6 +116,10 @@ def main(dj_enabled: bool | None = None):
             except Exception as exc:
                 state.toast.emit(f"Couldn't open folder: {exc}")
 
+    try:
+        state.restore_session()
+    except Exception as exc:
+        state.toast.emit(f"Couldn't restore last song: {exc}")
     return app.exec()
 
 

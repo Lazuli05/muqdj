@@ -7,10 +7,10 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QConicalGradient, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QConicalGradient, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 
 from .. import theme
-from .base import Skin, box, colour_label
+from .base import CoverColumn, Skin, box, colour_label
 from .paint import brushed_tile, chamfer, hgrad, inner_shadow, qc, radial, rrect, shadow, vgrad
 
 ICE = QColor("#5fdcff")
@@ -35,10 +35,11 @@ def glow_icon(p: QPainter, b, rect: QRectF, colour: QColor, scale: float, lit: b
 
 class TunerSkin(Skin):
     id = "tuner"
-    nav = "side"
-    side_width = 96
-    nav_full_labels = False
+    nav = "top"
+    top_height = 58
+    nav_full_labels = True
     minibar_height = 80
+    beat_height = 40
     seek_height = 26
     volume_kind = "knob"
     volume_size = (58, 58)
@@ -49,13 +50,23 @@ class TunerSkin(Skin):
         return QColor(INK), QColor(SUB)
 
     def paint_backdrop(self, p, r):
-        p.fillRect(r, vgrad(r.top(), r.bottom(), [(0, "#161a20"), (0.5, "#0e1115"), (1, "#08090c")]))
-        p.save()
-        p.setOpacity(0.35)
-        p.drawTiledPixmap(r.toAlignedRect(), _px(brushed_tile(512, 256, 3, 0.6)))
-        p.restore()
-        p.fillRect(r, radial(QPointF(r.width() * 0.5, r.height() * 0.45), r.width() * 0.8,
-                             [(0, qc("#000000", 0)), (1, qc("#000000", 140))]))
+        w, h = r.width(), r.height()
+        p.fillRect(r, vgrad(0, h, [(0, "#14181d"), (0.55, "#0c0e12"), (1, "#07080a")]))
+        sheen = QPainterPath()
+        sheen.moveTo(w * 0.38, 0)
+        sheen.lineTo(w * 0.62, 0)
+        sheen.lineTo(w * 0.34, h)
+        sheen.lineTo(w * 0.1, h)
+        sheen.closeSubpath()
+        p.fillPath(sheen, hgrad(w * 0.1, w * 0.62, [(0, qc("#ffffff", 0)), (0.5, qc("#9fb4c8", 10)), (1, qc("#ffffff", 0))]))
+        for k, (y0, y1, a) in enumerate(((0.78, 0.6, 60), (0.82, 0.66, 28))):
+            line = QPainterPath()
+            line.moveTo(-10, h * y0)
+            line.cubicTo(w * 0.35, h * (y0 + 0.04), w * 0.65, h * y1, w + 10, h * (y1 - 0.06))
+            p.setPen(QPen(hgrad(0, w, [(0, qc(ICE, 0)), (0.55, qc(ICE, a)), (1, qc(ICE, 0))]), 1.2))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(line)
+        p.fillRect(r, radial(QPointF(w * 0.5, h * 0.45), w * 0.8, [(0, qc("#000000", 0)), (1, qc("#000000", 120))]))
 
     def page_overlay(self, p, page):
         if self.ambient is None:
@@ -86,36 +97,96 @@ class TunerSkin(Skin):
         p.setBrush(Qt.NoBrush)
         p.drawPath(path)
 
-    def frame_nav_side(self, p, w, r):
-        p.fillRect(r, hgrad(r.left(), r.right(), [(0, "#1d2229"), (0.85, "#14181d"), (1, "#0d1014")]))
-        p.setPen(QPen(qc("#ffffff", 16), 1))
-        p.drawLine(QPointF(r.right() - 1.5, r.top()), QPointF(r.right() - 1.5, r.bottom()))
+    def frame_nav_top(self, p, w, r):
+        p.fillRect(r, vgrad(r.top(), r.bottom(), [(0, "#1a1f25"), (1, "#101317")]))
         p.setPen(QPen(QColor("#000000"), 1))
-        p.drawLine(QPointF(r.right() - 0.5, r.top()), QPointF(r.right() - 0.5, r.bottom()))
+        p.drawLine(QPointF(r.left(), r.bottom() - 0.5), QPointF(r.right(), r.bottom() - 0.5))
+        p.setPen(QPen(qc("#ffffff", 14), 1))
+        p.drawLine(QPointF(r.left(), r.bottom() - 1.5), QPointF(r.right(), r.bottom() - 1.5))
 
     def nav_button_size(self, b):
-        return 74, 62
+        fm = QFontMetrics(theme.display_font(9, 1.6))
+        return fm.horizontalAdvance(b.label.upper()) + 50, 58
 
     def nav_button(self, p, b):
-        r = QRectF(b.rect()).adjusted(1, 2, -1, -2)
+        r = QRectF(b.rect())
         on = b.isChecked()
-        self.key(p, r, down=b.isDown(), hover=b.hover, lit=on)
-        col = ICE if on else (QColor("#c3ccd6") if b.hover else QColor("#7f8b99"))
-        ir = QRectF(r.left(), r.top() + 7, r.width(), 24)
-        glow_icon(p, b, ir, col, 0.86, on)
-        f = theme.display_font(7, 0.8)
+        col = ICE if on else (QColor("#e6edf4") if b.hover else QColor("#7f8b99"))
+        if on:
+            p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height()),
+                       vgrad(r.top(), r.bottom(), [(0, qc(ICE, 0)), (1, qc(ICE, 26))]))
+            p.fillRect(QRectF(r.left() + 8, r.bottom() - 3, r.width() - 16, 2),
+                       hgrad(r.left(), r.right(), [(0, qc(ICE, 0)), (0.5, ICE), (1, qc(ICE, 0))]))
+        isz = 16
+        f = theme.display_font(9, 1.6)
+        fm = QFontMetrics(f)
+        label = b.label.upper()
+        tw = isz + 8 + fm.horizontalAdvance(label)
+        x = r.center().x() - tw / 2
+        glow_icon(p, b, QRectF(x, r.center().y() - isz / 2, isz, isz), col, 1.0, on)
         p.setFont(f)
-        p.setPen(col if on else QColor("#8c98a6"))
-        p.drawText(QRectF(r.left(), r.top() + 35, r.width(), 16), Qt.AlignCenter, b.label)
+        p.setPen(col)
+        p.drawText(QRectF(x + isz + 8, r.top(), r.width(), r.height()), Qt.AlignVCenter | Qt.AlignLeft, label)
 
     def style_nav(self, win):
         super().style_nav(win)
-        win._logo.setPixmap(theme.icon_pixmap(win._brand_icon, ICE.name(), 30))
-        win._brand1.setFont(theme.display_font(10, 1.5))
-        win._brand2.setFont(theme.display_font(6, 1.0))
-        colour_label(win._brand2, ICE)
-        win._side_layout.setContentsMargins(10, 18, 10, 14)
-        win._side_lib_lbl.setFont(theme.body_font(10))
+        win._top_logo.setPixmap(theme.icon_pixmap(win._brand_icon, ICE.name(), 24))
+        win._top_brand.setFont(theme.display_font(11, 2.0))
+        colour_label(win._top_brand, INK)
+        win._top_nav_layout.setContentsMargins(24, 0, 24, 0)
+        win._top_lib_lbl.setFont(theme.display_font(8, 1.2))
+        colour_label(win._top_lib_lbl, SUB)
+
+    def frame_panel(self, p, w, r):
+        rr = r.adjusted(1, 1, -1, -1)
+        path = chamfer(rr, 14)
+        p.fillPath(path, vgrad(rr.top(), rr.bottom(), [(0, qc("#1c2229", 215)), (1, qc("#0d1014", 225))]))
+        p.save()
+        p.setClipPath(path)
+        p.fillRect(QRectF(rr.left(), rr.top(), rr.width(), 40), vgrad(rr.top(), rr.top() + 40, [
+            (0, qc("#ffffff", 14)), (1, qc("#ffffff", 0))]))
+        p.restore()
+        p.setPen(QPen(QColor("#2a323c"), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        p.fillRect(QRectF(rr.left() + 14, rr.top(), rr.width() * 0.35, 1.5),
+                   hgrad(rr.left() + 14, rr.left() + 14 + rr.width() * 0.35, [(0, ICE), (1, qc(ICE, 0))]))
+
+    def beat(self, p, m):
+        r = QRectF(m.rect()).adjusted(2, 2, -2, -2)
+        mid, cy = r.center().x(), r.center().y()
+        n = 12
+        gap = 44.0
+        pad = 18.0
+        pitch = (r.width() / 2 - gap - pad) / n
+        hot = QColor("#ff4f8b")
+        for side, sign in ((0, -1), (1, 1)):
+            fill = float(m.level[side]) * n
+            for k in range(n):
+                h = r.height() * (0.34 + 0.62 * (k + 1) / n)
+                x = mid + sign * (gap + (k + 0.5) * pitch)
+                bw = max(3.0, pitch * 0.55)
+                seg = QPainterPath()
+                sk = 3.0
+                seg.moveTo(x - bw / 2 + sk, cy - h / 2)
+                seg.lineTo(x + bw / 2 + sk, cy - h / 2)
+                seg.lineTo(x + bw / 2 - sk, cy + h / 2)
+                seg.lineTo(x - bw / 2 - sk, cy + h / 2)
+                seg.closeSubpath()
+                on = max(0.0, min(1.0, fill - k))
+                c = ICE if k < n * 0.75 else hot
+                p.fillPath(seg, QColor("#141920"))
+                if on > 0:
+                    p.fillPath(seg, qc(c, int(255 * on)))
+                    p.fillRect(QRectF(x - bw, cy - h / 2 - 2, bw * 2, h + 4), radial(QPointF(x, cy), h * 0.7, [
+                        (0, qc(c, int(50 * on))), (1, qc(c, 0))]))
+        f = theme.display_font(8, 1.6)
+        p.setFont(f)
+        p.setPen(SUB)
+        p.drawText(QRectF(r.left(), r.top(), pad, r.height()), Qt.AlignCenter, "L")
+        p.drawText(QRectF(r.right() - pad, r.top(), pad, r.height()), Qt.AlignCenter, "R")
+        p.setPen(qc(ICE, 150 + int(105 * max(self.kick, self.snare))))
+        p.drawText(QRectF(mid - gap, r.top(), gap * 2, r.height()), Qt.AlignCenter, "BEAT")
 
     def button(self, p, b):
         r = QRectF(b.rect())
@@ -124,7 +195,7 @@ class TunerSkin(Skin):
             rr = r.adjusted(2, 4, -2, -4)
             self.key(p, rr, down, hover, True, cut=9)
             ring = rrect(rr.adjusted(6, 6, -6, -6), 4)
-            p.setPen(QPen(qc(ICE, 90), 1))
+            p.setPen(QPen(qc(ICE, 90 + int(150 * self.kick)), 1 + 1.5 * self.kick))
             p.drawPath(ring)
             glow_icon(p, b, rr, ICE, 0.42, True)
             return
@@ -136,7 +207,7 @@ class TunerSkin(Skin):
             x = rr.left() + 10
             p.drawPixmap(QPointF(x, rr.center().y() - isz / 2),
                          theme.icon_pixmap(b.icon_name, fg.name(), isz, b.devicePixelRatioF()))
-            p.setFont(theme.display_font(8, 1.2))
+            p.setFont(theme.body_font(12, QFont.DemiBold))
             p.setPen(fg)
             p.drawText(QRectF(x + isz + 6, rr.top(), rr.width(), rr.height()), Qt.AlignVCenter | Qt.AlignLeft, b.text())
             return
@@ -238,7 +309,7 @@ class TunerSkin(Skin):
                                                        (1, "#1b2027")]))
         p.save()
         p.setClipPath(path)
-        p.setOpacity(0.7)
+        p.setOpacity(0.22)
         p.drawTiledPixmap(rr.toAlignedRect(), _px(brushed_tile(512, 256, 11, 1.0)))
         p.setOpacity(1)
         p.setPen(QPen(qc("#ffffff", 40), 1))
@@ -256,7 +327,7 @@ class TunerSkin(Skin):
     def frame_minibar(self, p, w, r):
         p.fillRect(r, vgrad(r.top(), r.bottom(), [(0, "#20262d"), (1, "#101317")]))
         p.save()
-        p.setOpacity(0.6)
+        p.setOpacity(0.2)
         p.drawTiledPixmap(r.toAlignedRect(), _px(brushed_tile(512, 256, 11, 1.0)))
         p.restore()
         p.setPen(QPen(QColor("#000000"), 1))
@@ -290,16 +361,20 @@ class TunerSkin(Skin):
         from ..widgets import SkinFrame
 
         outer = box("v", (0, 0, 0, 0), 0, holder)
-        body = box("h", (44, 30, 44, 8) if not compact else (20, 16, 20, 6), 44 if not compact else 20)
-        body.addWidget(page.cover, 5)
+        body = box("h", (40, 26, 40, 10) if not compact else (18, 14, 18, 6), 40 if not compact else 18)
+        page.vis.setFixedHeight(78 if not compact else 56)
+        body.addWidget(CoverColumn(page.cover, [page.vis], 10), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
-        right.addSpacing(18)
-        page.vis.setFixedHeight(96 if not compact else 64)
-        right.addWidget(page.vis)
-        right.addSpacing(10)
-        right.addWidget(page.lyrics, 1)
-        body.addLayout(right, 6)
+        right.addSpacing(12)
+        right.addWidget(page.beat)
+        page.beat.show()
+        right.addSpacing(12)
+        panel = SkinFrame("panel")
+        pl = box("v", (16, 14, 10, 8), 0, panel)
+        pl.addWidget(page.deck, 1)
+        right.addWidget(panel, 1)
+        body.addLayout(right, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
         cl = box("v", (40, 18, 40, 20), 4, console)

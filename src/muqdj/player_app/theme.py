@@ -122,18 +122,18 @@ class ThemeSpec:
 
 _APPLE_LIGHT = ThemeSpec(
     id="apple",
-    name="Apple (Classic OS X)",
+    name="Apple (OS X)",
     short="Apple",
-    tagline="2000s-2010s iMac OS X · top text menus, floating covers, colored icons",
+    tagline="2015 OS X El Capitan · traffic lights, thin icons, vibrancy and blurred album light",
     is_light=True,
     glossy=True,
     supports_mode_toggle=True,
     mode="light",
     titlebar_bgr=0x00ECE8E4,
-    body_family="Lucida Grande, Lucida Sans Unicode",
-    display_family="Lucida Grande, Lucida Sans Unicode",
-    title_family="Lucida Grande, Lucida Sans Unicode",
-    title_weight=700,
+    body_family="Segoe UI Variable Text, Segoe UI",
+    display_family="Segoe UI Variable Text, Segoe UI",
+    title_family="Segoe UI Variable Display, Segoe UI",
+    title_weight=600,
     bg_top="#f7f8fa",
     bg_bottom="#e7eaef",
     panel="#f0f2f5",
@@ -142,8 +142,8 @@ _APPLE_LIGHT = ThemeSpec(
     text="#1d1f23",
     muted="#5d6470",
     faint="#818996",
-    accent="#167efb",
-    accent_deep="#005ce6",
+    accent="#fa2d48",
+    accent_deep="#d91a36",
     accent_fg="#ffffff",
     sidebar_grad="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f6f8, stop:1 #dcdfe5)",
     sidebar_border="#c2c7d0",
@@ -195,9 +195,9 @@ _APPLE_LIGHT = ThemeSpec(
     cover_gloss=False,
     sidebar_flat=True,
     nav_mode="top_text_bar",
-    icon_stroke=1.65,
+    icon_stroke=1.2,
     icon_variant="apple",
-    swatch=("#f7f8fa", "#e3e6eb", "#167efb"),
+    swatch=("#f6f6f6", "#e0e0e0", "#fa2d48"),
 )
 
 _APPLE_DARK = replace(
@@ -213,8 +213,8 @@ _APPLE_DARK = replace(
     text="#f0f2f5",
     muted="#98a0ad",
     faint="#6a717d",
-    accent="#2e92ff",
-    accent_deep="#0066e6",
+    accent="#ff375f",
+    accent_deep="#e0234a",
     accent_fg="#ffffff",
     sidebar_grad="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2b2e35, stop:1 #1b1d22)",
     sidebar_border="rgba(255,255,255,22)",
@@ -256,7 +256,7 @@ _APPLE_DARK = replace(
     header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(46,146,255,42), stop:1 rgba(46,146,255,14))",
     map_bg="#101216",
     map_grid="#232730",
-    swatch=("#1e2024", "#2e323a", "#2e92ff"),
+    swatch=("#1e1e1e", "#3a3a3a", "#ff375f"),
 )
 
 _LIQUID_DARK = ThemeSpec(

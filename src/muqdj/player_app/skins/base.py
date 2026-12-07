@@ -47,7 +47,8 @@ class Skin:
     volume_size = (100, 22)
     cover_reflection = 0.0
     show_vis = True
-    show_beat = False
+    show_beat = True
+    beat_height = 30
     console_on_player = True
     accent_from_cover = False
     cover_valign = "center"
@@ -56,6 +57,8 @@ class Skin:
         self._bd_cache: dict = {}
         self.accent = QColor("#3daee9")
         self.ambient: QImage | None = None
+        self.kick = 0.0
+        self.snare = 0.0
 
     @property
     def t(self) -> theme.ThemeSpec:
@@ -152,6 +155,10 @@ class Skin:
             c = QPointF(r.center())
             rad = min(r.width(), r.height()) / 2 - 1
             p.setPen(Qt.NoPen)
+            if self.kick > 0.05:
+                p.setBrush(qc(acc, int(90 * self.kick)))
+                p.drawEllipse(c, rad, rad)
+                rad -= 3
             p.setBrush(acc.lighter(112) if hover else (acc.darker(112) if down else acc))
             p.drawEllipse(c, rad, rad)
             self.draw_icon(p, b, r, QColor(t.accent_fg), 0.42)
@@ -182,7 +189,9 @@ class Skin:
                 p.drawPixmap(QPointF(x, y + 1), theme.icon_pixmap(b.icon_name, emboss.name(), isz,
                                                                    b.devicePixelRatioF()))
             p.drawPixmap(QPointF(x, y), theme.icon_pixmap(b.icon_name, fg.name(), isz, b.devicePixelRatioF()))
-            p.setFont(b.label_font)
+            f = theme.body_font(max(10, int((b.d - 4) * 0.32)), QFont.DemiBold)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 0.4)
+            p.setFont(f)
             tr = QRectF(x + isz + 6, r.top() + dy, r.width(), r.height())
             if emboss is not None:
                 p.setPen(emboss)
@@ -298,6 +307,24 @@ class Skin:
         rp.end()
         p.drawImage(QPointF(inner.left(), area.top() + 3 - (box.bottom() - inner.bottom())), refl)
 
+    def beat(self, p: QPainter, m):
+        t = self.t
+        r = QRectF(m.rect()).adjusted(2, 4, -2, -4)
+        acc = QColor(t.accent)
+        base = qc(t.text, 28)
+        p.setPen(Qt.NoPen)
+        for side, k, c, pitch, on in beat_cells(m, r, 10, 10, 2):
+            h = r.height() * (0.3 + 0.7 * (k + 1) / 10)
+            w = min(pitch * 0.42, 6.0)
+            cell = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+            p.setBrush(base)
+            p.drawRoundedRect(cell, w / 2, w / 2)
+            if on > 0:
+                p.setBrush(qc(acc, int(255 * on)))
+                p.drawRoundedRect(cell, w / 2, w / 2)
+        p.setBrush(qc(acc, 120 + int(135 * max(self.kick, self.snare))))
+        p.drawEllipse(r.center(), 2.5, 2.5)
+
     def glyph(self, name: str) -> str | None:
         return None
 
@@ -382,16 +409,16 @@ class Skin:
 
         outer = box("v", parent=holder)
         body = box("h", (40, 32, 40, 24) if not compact else (22, 18, 22, 14), 40 if not compact else 22)
-        body.addWidget(page.cover, 5)
+        page.vis.setFixedHeight(72 if not compact else 54)
+        body.addWidget(CoverColumn(page.cover, [page.vis] if self.show_vis else []), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
-        right.addSpacing(16)
-        if self.show_vis:
-            page.vis.setFixedHeight(84 if not compact else 64)
-            right.addWidget(page.vis)
-            right.addSpacing(12)
-        right.addWidget(page.lyrics, 1)
-        body.addLayout(right, 6)
+        right.addSpacing(10)
+        right.addWidget(page.beat)
+        page.beat.show()
+        right.addSpacing(12)
+        right.addWidget(page.deck, 1)
+        body.addLayout(right, 1)
         outer.addLayout(body, 1)
         console = SkinFrame("console")
         self.build_console(page, console)
@@ -428,6 +455,10 @@ class Skin:
             w.setFont(theme.body_font(11))
             colour_label(w, sub)
         win._brand2.setVisible(self.nav == "side")
+        win._traffic.hide()
+        win._top_logo.show()
+        win._top_brand.show()
+        win._top_nav_layout.setStretch(win._top_lead_idx, 0)
         win._side_layout.setContentsMargins(10, 18, 10, 14)
         win._top_nav_layout.setContentsMargins(18, 0, 18, 0)
 
@@ -447,6 +478,64 @@ class Skin:
         mb.thumb.setStyleSheet(
             f"QToolButton {{ border: 1px solid {qc(self.t.text, 40).name(QColor.HexArgb)}; border-radius: 4px; background: transparent; }}"
             f"QToolButton:hover {{ border-color: {self.t.accent}; }}")
+
+
+class CoverColumn(QWidget):
+    """Keeps the cover square and as tall as the page allows, with fixed-height widgets stacked under it.
+    Its width follows its height so there is no dead space around the art."""
+
+    def __init__(self, cover: QWidget, below=(), spacing: int = 12, max_share: float = 0.5, parent=None):
+        super().__init__(parent)
+        self.cover = cover
+        self.below = [w for w in below if w is not None]
+        self.spacing = spacing
+        self.max_share = max_share
+        for w in [cover, *self.below]:
+            w.setParent(self)
+            w.show()
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self._last_h = -1
+
+    def _below_h(self) -> int:
+        return sum(w.height() if w.maximumHeight() > 4000 else w.maximumHeight() for w in self.below) +             self.spacing * len(self.below)
+
+    def _side(self, h: int) -> int:
+        par = self.parentWidget()
+        cap = int(par.width() * self.max_share) if par is not None and par.width() > 0 else 600
+        return max(160, min(h - self._below_h(), cap))
+
+    def sizeHint(self):
+        return QSize(self._side(max(self.height(), 300)), 300)
+
+    def minimumSizeHint(self):
+        return QSize(160, 160)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        h = self.height()
+        side = min(self.width(), self._side(h))
+        self.cover.setGeometry(0, 0, self.width(), side)
+        y = side + self.spacing
+        for w in self.below:
+            wh = w.maximumHeight() if w.maximumHeight() < 4000 else 60
+            w.setGeometry(0, y, self.width(), wh)
+            y += wh + self.spacing
+        if h != self._last_h:
+            self._last_h = h
+            self.updateGeometry()
+
+
+def beat_cells(m, r: QRectF, n: int = 8, center_gap: float = 12.0, pad: float = 4.0):
+    """(side, k, centre, pitch, on) for each cell of a mirrored kick | snare meter; on runs 0..1."""
+    mid, cy = r.center().x(), r.center().y()
+    pitch = max(4.0, (r.width() / 2.0 - center_gap - pad) / n)
+    out = []
+    for side, sign in ((0, -1), (1, 1)):
+        fill = float(m.level[side]) * n
+        for k in range(n):
+            x = mid + sign * (center_gap + (k + 0.5) * pitch)
+            out.append((side, k, QPointF(x, cy), pitch, max(0.0, min(1.0, fill - k))))
+    return out
 
 
 def expanding(w: QWidget):

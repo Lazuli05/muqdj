@@ -988,6 +988,60 @@ class FlippableCover(QWidget):
         p.drawPixmap(0, 0, snap)
 
 
+class PanelDeck(QWidget):
+    """Lyrics and Up Next share one panel. With no lyrics for the track, Up Next takes the space."""
+
+    def __init__(self, lyrics: QWidget, queue: QWidget):
+        super().__init__()
+        self.lyrics_view, self.queue_view = lyrics, queue
+        self.pref = "lyrics"
+        self.has_lyrics = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.tabs = QWidget()
+        tl = QHBoxLayout(self.tabs)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(6)
+        self.lyr_btn = BlobButton("note", 30, "Lyrics", checkable=True)
+        self.next_btn = BlobButton("queue", 30, "Up Next", checkable=True)
+        for b in (self.lyr_btn, self.next_btn):
+            b.role = "tab"
+            tl.addWidget(b)
+        tl.addStretch(1)
+        self.lyr_btn.clicked.connect(lambda: self._pick("lyrics"))
+        self.next_btn.clicked.connect(lambda: self._pick("queue"))
+        lay.addWidget(self.tabs)
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+        self.adopt()
+
+    def adopt(self):
+        for w in (self.lyrics_view, self.queue_view):
+            if self.stack.indexOf(w) < 0:
+                self.stack.addWidget(w)
+        self._sync()
+
+    def _pick(self, which: str):
+        self.pref = which
+        self._sync()
+
+    def set_has_lyrics(self, has: bool):
+        self.has_lyrics = has
+        self._sync()
+
+    def showing(self) -> str:
+        return "lyrics" if self.has_lyrics and self.pref == "lyrics" else "queue"
+
+    def _sync(self):
+        cur = self.showing()
+        self.stack.setCurrentWidget(self.lyrics_view if cur == "lyrics" else self.queue_view)
+        self.lyr_btn.setChecked(cur == "lyrics")
+        self.next_btn.setChecked(cur == "queue")
+        self.lyr_btn.setEnabled(self.has_lyrics)
+        self.lyr_btn.setToolTip("" if self.has_lyrics else "No lyrics for this track")
+
+
 class NowPlayingPage(QWidget):
     faceplate_requested = Signal()
 
@@ -1044,7 +1098,8 @@ class NowPlayingPage(QWidget):
         # Dedicated side Queue panel (used by Liquid Metal's right pod and Apple's click-to-swap card)
         self.side_queue = CoverBackPanel(state, standalone=True)
         self.side_queue.flip_back.connect(self._toggle_apple_right)
-        self.side_queue.hide()
+        self.side_queue.set_swap_mode(None)
+        self.deck = PanelDeck(self.lyrics, self.side_queue)
 
         # Clickable header for Lyrics side of Apple's Lyrics/Queue swap card
         self.apple_lyrics_bar = _FlipHeaderBar()
@@ -1148,16 +1203,19 @@ class NowPlayingPage(QWidget):
         self._apple_right_stack = None
         persistent = (
             self.cover, self.chips, self.title, self.artist_btn, self.album_btn,
-            self.specs_lbl, self.dj_match_lbl, self.vis, self.beat, self.lyrics,
-            self.side_queue, self.apple_lyrics_bar, self.seek, self.pos, self.dur, self.transport,
+            self.specs_lbl, self.dj_match_lbl, self.vis, self.beat, self.deck,
+            self.apple_lyrics_bar, self.seek, self.pos, self.dur, self.transport,
         )
         for w in persistent:
             w.setParent(self)
             w.hide()
-        for w in (self.cover, self.title, self.artist_btn, self.album_btn, self.lyrics):
+        self.deck.adopt()
+        for w in (self.cover, self.title, self.artist_btn, self.album_btn, self.deck):
             w.show()
         self.vis.setVisible(sk.show_vis)
         self.beat.setVisible(False)
+        self.beat.setFixedHeight(sk.beat_height)
+        self.beat.pulse_targets = [self.transport.play]
         self.title.setWordWrap(True)
         self.title.setMaximumHeight(16777215)
         self.vis.setMinimumHeight(40)
@@ -1275,6 +1333,7 @@ class NowPlayingPage(QWidget):
         if tid != self.state.current():
             return
         self.lyrics.set_lyrics(timed, plain)
+        self.deck.set_has_lyrics(bool(timed) or any(str(x).strip() for x in plain))
         self.chips.modes["SYNCED LYRICS"] = bool(timed)
         self.chips.modes["LYRICS"] = bool(not timed and any(plain))
         self.chips.update()

@@ -1426,6 +1426,8 @@ class PlayerState(QObject):
         deck.setSource(QUrl.fromLocalFile(t.path))
         if auto_play:
             deck.play()
+        else:
+            deck.pause()
         self.track_changed.emit(tid)
         self.dj_reason_changed.emit(self.dj_reason)
         self.mode_changed.emit()
@@ -1629,10 +1631,64 @@ class PlayerState(QObject):
                     self.pos = 0
                 self._play_current(seek_ms=pos_ms, auto_play=was_playing)
 
+    def save_session(self):
+        cur = self.current()
+        if cur is None or cur not in self.tracks:
+            return
+        lo = max(0, self.pos - 200)
+        window = self.queue[lo : self.pos + 300]
+        data = {
+            "paths": [self.tracks[i].path for i in window if i in self.tracks],
+            "current": self.tracks[cur].path,
+            "ms": int(self.position()),
+            "mode": self.mode,
+        }
+        self.settings.setValue("resume", json.dumps(data))
+
+    def restore_session(self) -> bool:
+        raw = self.settings.value("resume")
+        if not raw or not self.tracks:
+            return False
+        try:
+            data = json.loads(str(raw))
+        except ValueError:
+            return False
+        by_path = {t.path: i for i, t in self.tracks.items()}
+        ids = [by_path[p] for p in data.get("paths", []) if p in by_path]
+        cur = by_path.get(data.get("current"))
+        if cur is None:
+            return False
+        if cur not in ids:
+            ids = [cur]
+        self.queue, self.pos = ids, ids.index(cur)
+        self.mode = data.get("mode") or "list"
+        if self.mode == "dj":
+            self.mode = "list"
+        self.shuffle, self.dj_on = False, False
+        self._unshuffled_queue = None
+        target = max(0, int(data.get("ms", 0)))
+        self._play_current(seek_ms=target, auto_play=False)
+        deck = self.media
+
+        def settle(st):
+            if st == QMediaPlayer.BufferedMedia:
+                deck.mediaStatusChanged.disconnect(settle)
+                if deck is self.media and abs(deck.position() - target) > 500:
+                    deck.setPosition(min(target, max(0, deck.duration() - 1000)))
+
+        if target > 0:
+            deck.mediaStatusChanged.connect(settle)
+        self.queue_changed.emit()
+        return True
+
     def shutdown(self):
         """Cleanly stop audio, cancel background pools, and close the SQLite database."""
         if self._shutdown_flag:
             return
+        try:
+            self.save_session()
+        except Exception:
+            pass
         self._shutdown_flag = True
         self._extras_gen += 1
         self._cancel_fade()

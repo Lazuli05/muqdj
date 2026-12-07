@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPlainTextEdit,
                                QPushButton, QSlider, QSpinBox, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
@@ -660,6 +660,59 @@ class WelcomeOverlay(QWidget):
                 self.recent_box.addWidget(btn)
 
 
+class TrafficLights(QWidget):
+    """Close, minimise and zoom, drawn as the OS X window buttons. Symbols show on hover."""
+
+    COLOURS = (("#ff5f57", "#e0443e", "close"), ("#febc2e", "#dea123", "min"), ("#28c840", "#1aab29", "zoom"))
+
+    def __init__(self, win: QMainWindow):
+        super().__init__()
+        self.win = win
+        self.hover = False
+        self.setFixedSize(66, 22)
+        self.setMouseTracking(True)
+
+    def enterEvent(self, e):
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hover = False
+        self.update()
+
+    def _centres(self):
+        return [QPointF(9 + i * 20, self.height() / 2) for i in range(3)]
+
+    def mousePressEvent(self, e):
+        for c, (_, _, act) in zip(self._centres(), self.COLOURS):
+            if (QPointF(e.position()) - c).manhattanLength() <= 10:
+                if act == "close":
+                    self.win.close()
+                elif act == "min":
+                    self.win.showMinimized()
+                else:
+                    self.win.showNormal() if self.win.isMaximized() else self.win.showMaximized()
+                return
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for c, (fill, edge, act) in zip(self._centres(), self.COLOURS):
+            p.setPen(QPen(QColor(edge), 0.8))
+            p.setBrush(QColor(fill))
+            p.drawEllipse(c, 6, 6)
+            if self.hover:
+                p.setPen(QPen(QColor(0, 0, 0, 150), 1.2, Qt.SolidLine, Qt.RoundCap))
+                if act == "close":
+                    p.drawLine(c + QPointF(-2.6, -2.6), c + QPointF(2.6, 2.6))
+                    p.drawLine(c + QPointF(-2.6, 2.6), c + QPointF(2.6, -2.6))
+                elif act == "min":
+                    p.drawLine(c + QPointF(-3, 0), c + QPointF(3, 0))
+                else:
+                    p.drawLine(c + QPointF(-3, 0), c + QPointF(3, 0))
+                    p.drawLine(c + QPointF(0, -3), c + QPointF(0, 3))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, state: PlayerState):
         super().__init__()
@@ -685,11 +738,16 @@ class MainWindow(QMainWindow):
         self._top_nav_layout = tnl = QHBoxLayout(self.top_nav)
         tnl.setContentsMargins(18, 0, 18, 0)
         tnl.setSpacing(10)
+        self._traffic = TrafficLights(self)
+        self._traffic.hide()
+        tnl.addWidget(self._traffic)
         self._top_logo = label()
         self._top_brand = label(self._brand_text, "Brand")
         tnl.addWidget(self._top_logo)
         tnl.addWidget(self._top_brand)
         tnl.addSpacing(18)
+        tnl.addStretch(0)
+        self._top_lead_idx = tnl.count() - 1
         self._top_tab_row = QHBoxLayout()
         self._top_tab_row.setSpacing(4)
         tnl.addLayout(self._top_tab_row)
