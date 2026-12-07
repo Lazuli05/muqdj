@@ -481,9 +481,10 @@ class MapCanvas(QWidget):
         if w <= 0 or h <= 0:
             return None
         ratio = self.devicePixelRatioF()
+        t = theme.active_theme()
         key = (
             w, h, round(ratio, 2), round(self.zoom, 4), round(self.offset.x(), 2), round(self.offset.y(), 2),
-            self.focus, self.show_zones, self.drop_zone, self._data_rev, len(self.search_rows),
+            self.focus, self.show_zones, self.drop_zone, self._data_rev, len(self.search_rows), t.id,
         )
         if self._cache_pm is not None and self._cache_key == key:
             return self._cache_pm
@@ -495,12 +496,15 @@ class MapCanvas(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
 
+        base = QColor(t.map_bg)
         g = QRadialGradient(w / 2, h / 2, max(w, h) * 0.65)
-        g.setColorAt(0, QColor("#141b24"))
-        g.setColorAt(1, QColor("#05070a"))
+        g.setColorAt(0, base.lighter(135))
+        g.setColorAt(1, base.darker(140))
         p.fillRect(QRectF(0, 0, w, h), g)
 
-        p.setPen(QPen(QColor(79, 216, 255, 11), 1))
+        grid_c = QColor(t.map_grid)
+        grid_c.setAlpha(75)
+        p.setPen(QPen(grid_c, 1))
         step = 40 * self.zoom
         while step < 24:
             step *= 2
@@ -1025,10 +1029,10 @@ class MapPage(QWidget):
 
         zoom_in = BlobButton("plus", 34, tip="Zoom in")
         zoom_out = BlobButton("minus", 34, tip="Zoom out")
-        center_btn = BlobButton("locate", 34, "PLAYING", tip="Center map on currently playing track")
-        self.trail_toggle = BlobButton("queue", 34, "TRAIL", checkable=True, tip="Show listening history trail across the map")
-        self.toggle = BlobButton("sparkle", 34, "ZONES", checkable=True, tip="Outline each genre's territory")
-        reset = BlobButton("map", 34, "RESET", tip="Reset zoom & pan")
+        center_btn = BlobButton("locate", 34, "Playing", tip="Center map on currently playing track")
+        self.trail_toggle = BlobButton("queue", 34, "Trail", checkable=True, tip="Show listening history trail across the map")
+        self.toggle = BlobButton("sparkle", 34, "Zones", checkable=True, tip="Outline each genre's territory")
+        reset = BlobButton("map", 34, "Reset", tip="Reset zoom & pan")
         for b in (zoom_out, zoom_in, center_btn, self.trail_toggle, self.toggle, reset):
             top.addWidget(b)
         lay.addLayout(top)

@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSize, QVariantAnimation, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath,
-                           QPixmap, QRadialGradient, QTransform)
+                           QPen, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QSizePolicy, QSlider, QStackedWidget, QToolButton,
-                               QVBoxLayout, QWidget)
+                               QListWidgetItem, QMenu, QPushButton, QSizePolicy, QSlider, QStackedWidget, QStyle,
+                               QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget)
 
 from ...core.audio import AudioSpecs
 from ...core.dj import DJ_PRESETS, DJPickReason, DJSettings
 from .. import theme
 from ..state import PlayerState
-from ..tracks import ask_new_playlist, fmt_time, track_menu
+from ..tracks import fmt_time, track_menu
 from ..widgets import (BeatMeter, BlobButton, CoverArt, LyricsView, SeekBar, SmoothScroll,
                        Visualizer, accent_of, label, shade)
 
@@ -103,7 +103,7 @@ class DjSettingsPopup(QWidget):
             prow = QHBoxLayout()
             prow.setSpacing(6)
             for name in row_names:
-                btn = QPushButton(name.upper())
+                btn = QPushButton(name)
                 btn.setObjectName("MiniChip")
                 btn.setCheckable(True)
                 btn.setCursor(Qt.PointingHandCursor)
@@ -276,10 +276,10 @@ class Transport(QWidget):
             checkable=True,
             tip="DJ: from silence picks a random start; while playing, plays more like this song",
         )
-        self.reseed = BlobButton("reseed", s - 10, tip="DJ reseed: make this song the DJ's new baseline")
+        self.reseed = BlobButton("reseed", s - 10, tip="DJ reseed: anchor the DJ around this song")
         self.tune = BlobButton("tune", s - 10, tip="DJ & audio settings: presets, crossfade, ReplayGain")
-        self.shuf_all = BlobButton("shuffle", s - 10, "ALL" if big else "", tip="Shuffle the whole library")
         self.heart = BlobButton("heart", s - 10, checkable=True, tip="Favorite track (F)")
+        self._big = big
 
         if big:
             lay.setSpacing(0)
@@ -287,12 +287,12 @@ class Transport(QWidget):
             for group in (
                 (self.dj, self.djskip, self.reseed, self.tune),
                 (self.back, self.play, self.next),
-                (self.heart, self.repeat, self.shuf, self.shuf_all) + tuple(right or ()),
+                (self.heart, self.repeat, self.shuf) + tuple(right or ()),
             ):
                 box = QWidget()
                 bl = QHBoxLayout(box)
                 bl.setContentsMargins(0, 0, 0, 0)
-                bl.setSpacing(10)
+                bl.setSpacing(9)
                 for b in group:
                     bl.addWidget(b, 0, Qt.AlignVCenter)
                 sides.append((box, bl))
@@ -317,7 +317,6 @@ class Transport(QWidget):
         self.reseed.clicked.connect(state.dj_reseed)
         self.dj.clicked.connect(lambda: (state.dj_button(), self.dj.setChecked(state.dj_on)))
         self.tune.clicked.connect(lambda: self.popup.show_above(self.tune))
-        self.shuf_all.clicked.connect(state.shuffle_library)
 
         state.playback_state_changed.connect(self._sync)
         state.mode_changed.connect(self._sync)
@@ -327,14 +326,18 @@ class Transport(QWidget):
 
     def set_compact(self, compact: bool):
         for bl in getattr(self, "groups", []):
-            bl.setSpacing(5 if compact else 10)
+            bl.setSpacing(5 if compact else 9)
         self.layout().setSpacing(6 if compact else 0)
-        self.shuf_all.setVisible(not compact)
 
     def _sync(self, *_):
         playing = self.state.is_playing()
+        dj_on = self.state.dj_on
         self.play.set_icon("pause" if playing else "play")
-        self.dj.setChecked(self.state.dj_on)
+        self.dj.setChecked(dj_on)
+        # Progressive disclosure: only show DJ-only skip/reseed controls when DJ is active
+        self.djskip.setVisible(dj_on)
+        if self._big:
+            self.reseed.setVisible(dj_on)
         self.shuf.setChecked(self.state.shuffle)
         rm = self.state.repeat_mode
         self.repeat.set_icon("repeat_one" if rm == "one" else "repeat")
@@ -346,7 +349,7 @@ class Transport(QWidget):
 
 
 class ModeChips(QWidget):
-    """Little lit capsules for what the player is doing: DJ, shuffle, repeat, crossfade, lyrics."""
+    """Quiet, refined playback context line above the track title (no redundant orphan badges)."""
 
     def __init__(self):
         super().__init__()
@@ -360,39 +363,36 @@ class ModeChips(QWidget):
         }
         self.info = ""
         self.accent = QColor(theme.AQUA)
-        self.setFixedHeight(22)
+        self.setFixedHeight(20)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        f = theme.display_font(8, 1.5)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        parts: list[str] = []
+        if self.modes.get("DJ"):
+            parts.append("AI DJ")
+        if self.modes.get("LIBRARY"):
+            parts.append("Library Shuffle")
+        elif self.modes.get("SHUFFLE"):
+            parts.append("Shuffle")
+        if self.modes.get("REPEAT"):
+            parts.append("Repeat")
+        if self.info:
+            parts.append(self.info)
+        if not parts:
+            parts.append("Now Playing")
+        text = "   ·   ".join(parts)
+        f = theme.body_font(11, QFont.DemiBold)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 0.4)
         p.setFont(f)
+        p.setPen(self.accent.lighter(120) if self.modes.get("DJ") else QColor(theme.MUTED))
         fm = QFontMetrics(f)
-        x = 0.0
-        for name, on in self.modes.items():
-            if not on:
-                continue
-            w = fm.horizontalAdvance(name) + 20
-            r = QRectF(x, 2, w, 18)
-            path = QPainterPath()
-            path.addRoundedRect(r, 9, 9)
-            p.fillPath(path, shade(self.accent, 40))
-            p.setPen(shade(self.accent, 170))
-            p.drawPath(path)
-            p.setPen(self.accent.lighter(130))
-            p.drawText(r, Qt.AlignCenter, name)
-            x += w + 7
-        if x == 0:
-            p.setPen(QColor(theme.FAINT))
-            p.drawText(QRectF(0, 0, self.width(), 22), Qt.AlignLeft | Qt.AlignVCenter, "NOW PLAYING")
-            x = fm.horizontalAdvance("NOW PLAYING") + 14
-        if self.info and self.width() - x - 4 > 20:
-            p.setPen(QColor(theme.MUTED))
-            p.drawText(
-                QRectF(x + 4, 0, self.width() - x - 4, 22),
-                Qt.AlignLeft | Qt.AlignVCenter,
-                fm.elidedText(self.info, Qt.ElideRight, int(self.width() - x - 4)),
-            )
+        p.drawText(
+            QRectF(0, 0, self.width(), self.height()),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            fm.elidedText(text, Qt.ElideRight, max(10, self.width())),
+        )
 
 
 class QueueListWidget(QListWidget):
@@ -424,8 +424,145 @@ class QueueListWidget(QListWidget):
             self.reordered.emit(src, dst)
 
 
+class _FlipHeaderBar(QFrame):
+    """Full-width clickable header bar on the back of the cover: click anywhere to flip back."""
+
+    clicked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("FlipHeaderBar")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Click anywhere on this bar to flip back to album cover")
+        self._hovered = False
+        self.apply_style()
+
+    def apply_style(self):
+        t = theme.active_theme()
+        rad = 13 if not t.glossy else 19
+        bd = t.accent if self._hovered else ("rgba(0,0,0,22)" if t.is_light else "rgba(255,255,255,22)")
+        bg = t.header_bar_hover if self._hovered else t.header_bar_bg
+        self.setStyleSheet(
+            f"#FlipHeaderBar {{ background: {bg}; border: none; border-bottom: 1px solid {bd};"
+            f" border-top-left-radius: {rad}px; border-top-right-radius: {rad}px; }}"
+        )
+
+    def enterEvent(self, e):
+        self._hovered = True
+        self.apply_style()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hovered = False
+        self.apply_style()
+        super().leaveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+
+class _CoverTrackDelegate(QStyledItemDelegate):
+    """Apple Cover Flow back-side track row: crisp elision, right-aligned badge/time, zero overflow."""
+
+    def sizeHint(self, option, index):
+        meta = index.data(Qt.UserRole + 1)
+        has_sub = bool(meta and meta.get("sub"))
+        return QSize(0, 46 if has_sub else 34)
+
+    def paint(self, p: QPainter, option, index):
+        meta = index.data(Qt.UserRole + 1)
+        if not meta:
+            super().paint(p, option, index)
+            return
+        t = theme.active_theme()
+        ac = QColor(t.accent)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        r = QRectF(option.rect).adjusted(4, 2, -4, -2)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        selected = bool(option.state & QStyle.State_Selected)
+        is_cur = bool(meta.get("cur"))
+        is_past = bool(meta.get("past"))
+
+        if selected or is_cur or hovered:
+            bg_path = QPainterPath()
+            bg_path.addRoundedRect(r, 10, 10)
+            if is_cur:
+                p.fillPath(bg_path, shade(ac, 36 if t.is_light else 30))
+                p.setPen(QPen(shade(ac, 110 if t.is_light else 75), 1))
+                p.drawPath(bg_path)
+            elif hovered or selected:
+                p.fillPath(bg_path, QColor(255, 255, 255, 110) if t.is_light else QColor(255, 255, 255, 16))
+
+        # Subtle hairline divider
+        p.setPen(QPen(QColor(0, 0, 0, 18) if t.is_light else QColor(255, 255, 255, 10), 1))
+        p.drawLine(QPointF(r.left() + 10, option.rect.bottom()), QPointF(r.right() - 10, option.rect.bottom()))
+
+        prefix = meta.get("prefix", "")
+        title = meta.get("title", "")
+        sub = meta.get("sub", "")
+        right = meta.get("right", "")
+        right_pill = bool(meta.get("right_pill"))
+
+        rf = theme.body_font(10 if right_pill else 11, QFont.DemiBold if right_pill else QFont.Normal)
+        rfm = QFontMetrics(rf)
+        rw = (rfm.horizontalAdvance(right) + (18 if right_pill else 8)) if right else 0
+
+        pad_l = 10.0
+        pref_w = 28.0 if prefix else 0.0
+        text_left = r.left() + pad_l + pref_w
+        text_w = max(24.0, r.right() - 10.0 - rw - text_left)
+
+        if prefix:
+            pf = theme.body_font(11, QFont.Bold if is_cur else QFont.DemiBold)
+            p.setFont(pf)
+            p.setPen(ac if is_cur else QColor(t.faint))
+            p.drawText(QRectF(r.left() + pad_l, r.top(), pref_w - 4, r.height()), Qt.AlignLeft | Qt.AlignVCenter, prefix)
+
+        tf = theme.body_font(13, QFont.DemiBold if is_cur else QFont.Medium)
+        p.setFont(tf)
+        tfm = QFontMetrics(tf)
+        p.setPen(ac if is_cur else QColor(t.faint if is_past else t.text))
+        if sub:
+            tr = QRectF(text_left, r.top() + 4, text_w, 19)
+            p.drawText(tr, Qt.AlignLeft | Qt.AlignVCenter, tfm.elidedText(title, Qt.ElideRight, int(text_w)))
+            sf = theme.body_font(11)
+            p.setFont(sf)
+            sfm = QFontMetrics(sf)
+            p.setPen(QColor(t.faint if is_past else t.muted))
+            sr = QRectF(text_left, r.top() + 23, text_w, 16)
+            p.drawText(sr, Qt.AlignLeft | Qt.AlignVCenter, sfm.elidedText(sub, Qt.ElideRight, int(text_w)))
+        else:
+            p.drawText(
+                QRectF(text_left, r.top(), text_w, r.height()),
+                Qt.AlignLeft | Qt.AlignVCenter,
+                tfm.elidedText(title, Qt.ElideRight, int(text_w)),
+            )
+
+        if right:
+            p.setFont(rf)
+            rr = QRectF(r.right() - 8.0 - rw, r.center().y() - 10.0, rw, 20.0)
+            if right_pill:
+                pp = QPainterPath()
+                pp.addRoundedRect(rr, 10, 10)
+                p.fillPath(pp, shade(ac, 32 if t.is_light else 24))
+                p.setPen(QPen(shade(ac, 110 if t.is_light else 70), 1))
+                p.drawPath(pp)
+                p.setPen(QColor(t.accent_deep) if t.is_light else ac)
+                p.drawText(rr, Qt.AlignCenter, right)
+            else:
+                p.setPen(ac if is_cur else QColor(t.faint))
+                p.drawText(rr, Qt.AlignRight | Qt.AlignVCenter, right)
+        p.restore()
+
+
 class CoverBackPanel(QFrame):
-    """Back side of the flippable album cover: DJ Queue + Lookahead, or Album/Folder Tracklist."""
+    """Back side of the flippable album cover: click anywhere on the top bar to flip back."""
 
     flip_back = Signal()
 
@@ -437,41 +574,56 @@ class CoverBackPanel(QFrame):
         self._album_ids: list[int] = []
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 0, 0, 10)
+        lay.setSpacing(6)
 
-        head = QHBoxLayout()
-        head.setSpacing(6)
-        self.heading = label("UP NEXT", "Section")
-        head.addWidget(self.heading, 1)
+        # Entire top bar flips back to the cover on click (generous Apple HIG hit target)
+        self.header_bar = _FlipHeaderBar()
+        self.header_bar.clicked.connect(self.flip_back.emit)
+        hl = QHBoxLayout(self.header_bar)
+        hl.setContentsMargins(16, 10, 14, 10)
+        hl.setSpacing(10)
 
-        self.reroll_btn = QPushButton("RE-ROLL")
+        self.chev = QLabel()
+        self.chev.setPixmap(theme.icon_pixmap("back", theme.AQUA, 15))
+        self.chev.setAttribute(Qt.WA_TransparentForMouseEvents)
+        hl.addWidget(self.chev, 0, Qt.AlignVCenter)
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(1)
+        self.heading = QLabel("Up Next")
+        self.heading.setFont(theme.body_font(13, QFont.DemiBold))
+        self.heading.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
+        self.heading.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.sub = QLabel("")
+        self.sub.setFont(theme.body_font(11))
+        self.sub.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        self.sub.setAttribute(Qt.WA_TransparentForMouseEvents)
+        title_col.addWidget(self.heading)
+        title_col.addWidget(self.sub)
+        hl.addLayout(title_col, 1)
+
+        self.reroll_btn = QPushButton("Re-roll")
         self.reroll_btn.setObjectName("MiniChip")
         self.reroll_btn.setCursor(Qt.PointingHandCursor)
+        self.reroll_btn.setToolTip("Generate a fresh set of upcoming DJ picks")
         self.reroll_btn.clicked.connect(state.reroll_dj_lookahead)
-        head.addWidget(self.reroll_btn)
+        hl.addWidget(self.reroll_btn, 0, Qt.AlignVCenter)
 
-        self.save_btn = QPushButton("SAVE")
-        self.save_btn.setObjectName("MiniChip")
-        self.save_btn.setCursor(Qt.PointingHandCursor)
-        self.save_btn.setToolTip("Save current queue as a playlist")
-        self.save_btn.clicked.connect(self._save_playlist)
-        head.addWidget(self.save_btn)
-
-        self.flip_btn = QPushButton("COVER")
-        self.flip_btn.setObjectName("MiniChip")
-        self.flip_btn.setCursor(Qt.PointingHandCursor)
-        self.flip_btn.setToolTip("Flip back to album cover")
-        self.flip_btn.clicked.connect(self.flip_back.emit)
-        head.addWidget(self.flip_btn)
-        lay.addLayout(head)
-
-        self.sub = label("", "Faint")
-        lay.addWidget(self.sub)
+        self.flip_hint = QLabel("Cover")
+        self.flip_hint.setFont(theme.body_font(11, QFont.DemiBold))
+        self.flip_hint.setStyleSheet(f"color: {theme.MUTED}; background: transparent; padding-left: 4px;")
+        self.flip_hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        hl.addWidget(self.flip_hint, 0, Qt.AlignVCenter)
+        lay.addWidget(self.header_bar)
 
         self.list = QueueListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.ElideRight)
+        self.list.setResizeMode(QListWidget.Adjust)
+        self.list.setItemDelegate(_CoverTrackDelegate(self.list))
+        self.list.setStyleSheet("QListWidget { padding: 0 8px; } QListWidget::item { padding: 0; margin: 0; }")
         self.list.itemDoubleClicked.connect(self._activated)
         self.list.reordered.connect(self._reordered)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -484,17 +636,29 @@ class CoverBackPanel(QFrame):
         state.mode_changed.connect(self.refresh)
         self.refresh()
 
-    def _save_playlist(self):
-        s = self.state
-        if self._mode == "album" and self._album_ids:
-            ids = list(self._album_ids)
-        elif s.dj_on:
-            ids = list(s.queue[s.pos :]) if s.pos >= 0 else []
-            ids += [tid for tid, _ in s.dj_lookahead if tid not in ids]
-        else:
-            ids = list(s.queue)
-        if ids:
-            ask_new_playlist(s, self, ids)
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.header_bar.apply_style()
+        self.chev.setPixmap(theme.icon_pixmap("back", t.accent, 15))
+        self.heading.setStyleSheet(f"color: {t.text}; background: transparent;")
+        self.sub.setStyleSheet(f"color: {t.muted}; background: transparent;")
+        self.flip_hint.setStyleSheet(f"color: {t.muted}; background: transparent; padding-left: 4px;")
+        self.list.viewport().update()
+
+    def _add_row(self, payload, prefix: str, title: str, sub: str = "", right: str = "",
+                 *, cur: bool = False, past: bool = False, right_pill: bool = False):
+        it = QListWidgetItem(title)
+        it.setData(Qt.UserRole, payload)
+        it.setData(Qt.UserRole + 1, {
+            "prefix": prefix,
+            "title": title,
+            "sub": sub,
+            "right": right,
+            "cur": cur,
+            "past": past,
+            "right_pill": right_pill,
+        })
+        self.list.addItem(it)
 
     def refresh(self):
         s = self.state
@@ -506,41 +670,27 @@ class CoverBackPanel(QFrame):
         if s.dj_on:
             self._mode = "dj"
             self.list.setDragEnabled(False)
-            self.heading.setText("UP NEXT · AI DJ")
-            self.sub.setText("Double-click any upcoming pick to play now")
+            self.heading.setText("Up Next · AI DJ")
+            self.sub.setText("Double-click any pick to play now")
             self.reroll_btn.setVisible(True)
-            self.save_btn.setVisible(bool(cur or s.dj_lookahead))
 
             if cur is not None and cur in s.tracks:
                 t = s.tracks[cur]
-                it = QListWidgetItem(f">  {t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
-                it.setData(Qt.UserRole, ("cur", cur))
-                it.setForeground(QColor(theme.AQUA))
-                f = it.font()
-                f.setBold(True)
-                it.setFont(f)
-                self.list.addItem(it)
+                self._add_row(("cur", cur), ">", t.title, t.artist or "Unknown artist", fmt_time(t.duration), cur=True)
 
             upcoming_manual = s.queue[s.pos + 1 :] if s.pos >= 0 else []
             for offset, tid in enumerate(upcoming_manual, start=1):
                 t = s.tracks.get(tid)
                 if not t:
                     continue
-                it = QListWidgetItem(f"{offset}.  {t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
-                it.setData(Qt.UserRole, ("queue", s.pos + offset, tid))
-                self.list.addItem(it)
+                self._add_row(("queue", s.pos + offset, tid), f"{offset}", t.title, t.artist or "Unknown artist", fmt_time(t.duration))
 
             for rank, (tid, reason) in enumerate(s.dj_lookahead, start=1):
                 t = s.tracks.get(tid)
                 if not t:
                     continue
-                badge = f"VIBE {reason.vibe_pct}%"
-                if reason.used_blend:
-                    badge += f" · BLEND {reason.blend_pct}%"
-                it = QListWidgetItem(f"+{rank}  {t.title}  —  {t.artist or 'Unknown'}   [{badge}]")
-                it.setData(Qt.UserRole, ("lookahead", tid))
-                it.setForeground(QColor(theme.TEXT if rank == 1 else theme.MUTED))
-                self.list.addItem(it)
+                badge = f"{reason.vibe_pct}% match"
+                self._add_row(("lookahead", tid), f"+{rank}", t.title, t.artist or "Unknown artist", badge, right_pill=True)
 
             if self.list.count() == 0:
                 empty = QListWidgetItem("Press DJ to start an AI mix")
@@ -557,52 +707,39 @@ class CoverBackPanel(QFrame):
                 self._mode = "album"
                 self.list.setDragEnabled(False)
                 self._album_ids = list(alb.track_ids)
-                self.heading.setText(alb.title.upper()[:34])
+                self.heading.setText(alb.title)
                 self.sub.setText(f"{alb.artist}  ·  {len(alb.track_ids)} tracks")
-                self.save_btn.setVisible(True)
                 for idx, tid in enumerate(alb.track_ids):
                     t = s.tracks.get(tid)
                     if not t:
                         continue
                     is_cur = tid == cur
                     num = t.track_no or (idx + 1)
-                    prefix = ">  " if is_cur else f"{num:02d}.  "
-                    it = QListWidgetItem(f"{prefix}{t.title}   ({fmt_time(t.duration)})")
-                    it.setData(Qt.UserRole, ("album", idx, tid))
-                    if is_cur:
-                        it.setForeground(QColor(theme.AQUA))
-                        f = it.font()
-                        f.setBold(True)
-                        it.setFont(f)
-                    self.list.addItem(it)
+                    self._add_row(("album", idx, tid), ">" if is_cur else f"{num:02d}", t.title, "", fmt_time(t.duration), cur=is_cur)
             elif s.queue:
                 self._mode = "queue"
                 self.list.setDragEnabled(True)
-                self.heading.setText("QUEUE")
-                self.sub.setText(f"{len(s.queue)} tracks · drag to reorder")
-                self.save_btn.setVisible(True)
+                self.heading.setText("Up Next · Queue")
+                self.sub.setText(f"{len(s.queue)} tracks  ·  Drag to reorder")
                 for idx, tid in enumerate(s.queue):
                     t = s.tracks.get(tid)
                     if not t:
                         continue
                     is_cur = idx == s.pos
-                    prefix = ">  " if is_cur else f"{idx + 1}.  "
-                    it = QListWidgetItem(f"{prefix}{t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
-                    it.setData(Qt.UserRole, ("queue", idx, tid))
-                    if is_cur:
-                        it.setForeground(QColor(theme.AQUA))
-                        f = it.font()
-                        f.setBold(True)
-                        it.setFont(f)
-                    elif idx < s.pos:
-                        it.setForeground(QColor(theme.FAINT))
-                    self.list.addItem(it)
+                    self._add_row(
+                        ("queue", idx, tid),
+                        ">" if is_cur else f"{idx + 1}",
+                        t.title,
+                        t.artist or "Unknown artist",
+                        fmt_time(t.duration),
+                        cur=is_cur,
+                        past=idx < s.pos,
+                    )
             else:
                 self._mode = "queue"
                 self.list.setDragEnabled(False)
-                self.heading.setText("QUEUE")
+                self.heading.setText("Up Next")
                 self.sub.setText("Nothing queued yet")
-                self.save_btn.setVisible(False)
                 empty = QListWidgetItem("Play an album, playlist, or press DJ")
                 empty.setFlags(Qt.NoItemFlags)
                 empty.setForeground(QColor(theme.FAINT))
@@ -748,20 +885,20 @@ class NowPlayingPage(QWidget):
         self.cover = FlippableCover(state)
         self.chips = ModeChips()
         self.title = QLabel("Nothing playing")
-        self.title.setFont(theme.display_font(24, 1.0))
+        self.title.setFont(theme.body_font(26, QFont.DemiBold))
         self.title.setWordWrap(True)
-        self.title.setMaximumHeight(74)
+        self.title.setMaximumHeight(76)
         self.title.setStyleSheet(f"color: {theme.TEXT};")
 
         self.artist_btn = QPushButton("Press DJ and let the music pick itself")
         self.artist_btn.setObjectName("LinkBtn")
-        self.artist_btn.setFont(theme.body_font(19, QFont.DemiBold))
+        self.artist_btn.setFont(theme.body_font(17, QFont.DemiBold))
         self.artist_btn.setCursor(Qt.PointingHandCursor)
         self.artist_btn.clicked.connect(self._jump_artist)
 
         self.album_btn = QPushButton("")
         self.album_btn.setObjectName("LinkBtn")
-        self.album_btn.setFont(theme.body_font(14))
+        self.album_btn.setFont(theme.body_font(13))
         self.album_btn.setStyleSheet(f"color: {theme.MUTED};")
         self.album_btn.setCursor(Qt.PointingHandCursor)
         self.album_btn.clicked.connect(self._jump_album)
@@ -897,9 +1034,9 @@ class NowPlayingPage(QWidget):
         info.addSpacing(6)
         info.addWidget(self.info_row_widget)
 
-        self.title.setFont(theme.display_font(18 if compact else 24, 1.0))
-        self.artist_btn.setFont(theme.body_font(16 if compact else 19, QFont.DemiBold))
-        self.title.setMaximumHeight(56 if compact else 74)
+        self.title.setFont(theme.body_font(20 if compact else 26, QFont.DemiBold))
+        self.artist_btn.setFont(theme.body_font(15 if compact else 17, QFont.DemiBold))
+        self.title.setMaximumHeight(58 if compact else 76)
 
         rest = QVBoxLayout()
         rest.setSpacing(0)
@@ -999,24 +1136,39 @@ class NowPlayingPage(QWidget):
             self._apply_accent(img)
 
     def _apply_accent(self, img: QImage | None):
+        t = theme.active_theme()
         c = accent_of(img)
         self.accent = c
         self.ambient = None
         if img is not None and not img.isNull():
             self.ambient = img.scaled(6, 6, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        self.cover.set_accent(c)
+        eff_c = QColor(t.accent) if (t.is_light or not t.glossy) else c
+        self.cover.set_accent(eff_c)
         for w in (self.vis, self.lyrics, self.chips):
-            w.accent = c
+            w.accent = eff_c
             w.update()
-        self.artist_btn.setStyleSheet(f"color: {c.name()};")
-        self.dj_match_lbl.setStyleSheet(f"color: {c.lighter(120).name()};")
-        lo, hi = c.darker(135).name(), c.lighter(125).name()
-        self.seek.setStyleSheet(
-            "QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: rgba(0,0,0,110);"
-            " border: 1px solid rgba(255,255,255,22); }"
-            f"QSlider::sub-page:horizontal {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
-            f" stop:0 {lo}, stop:1 {hi}); }}"
-        )
+        self.artist_btn.setStyleSheet(f"color: {eff_c.name()};")
+        self.dj_match_lbl.setStyleSheet(f"color: {t.accent_deep if t.is_light else eff_c.lighter(120).name()};")
+        self.seek.set_accent(eff_c)
+        self.update()
+
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.beat.setVisible(t.show_beat_meter)
+        self.title.setStyleSheet(f"color: {t.text};")
+        self.album_btn.setStyleSheet(f"color: {t.muted};")
+        self.specs_lbl.setStyleSheet(f"color: {t.muted};")
+        for lbl in (self.pos, self.dur):
+            lbl.setStyleSheet(f"color: {t.muted};")
+        cur = self.state.current()
+        a = self.state.album_of.get(cur) if cur is not None else None
+        img = self.state.covers.get(a, 600) if a is not None else None
+        self._apply_accent(img)
+        self.cover.back.refresh_theme()
+        self.cover.front._cache = None
+        self.cover.front.update()
+        self.seek.update()
+        self.transport.update()
         self.update()
 
     def _lyrics(self, tid, timed, plain):
@@ -1044,21 +1196,140 @@ class NowPlayingPage(QWidget):
 
     def refresh_fonts(self):
         compact = bool(self.compact)
-        self.title.setFont(theme.display_font(18 if compact else 24, 1.0))
-        self.artist_btn.setFont(theme.body_font(16 if compact else 19, QFont.DemiBold))
-        self.album_btn.setFont(theme.body_font(14))
+        self.title.setFont(theme.body_font(20 if compact else 26, QFont.DemiBold))
+        self.artist_btn.setFont(theme.body_font(15 if compact else 17, QFont.DemiBold))
+        self.album_btn.setFont(theme.body_font(13))
         self.specs_lbl.setFont(theme.display_font(9, 1.1))
         self.dj_match_lbl.setFont(theme.display_font(9, 1.1))
         for t in (self.pos, self.dur):
             t.setFont(theme.display_font(10, 1.0))
+        self.cover.back.heading.setFont(theme.body_font(13, QFont.DemiBold))
+        self.cover.back.sub.setFont(theme.body_font(11))
+        self.cover.back.flip_hint.setFont(theme.body_font(11, QFont.DemiBold))
         self.chips.update()
         self.lyrics.update()
         self.vis.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        t = theme.active_theme()
         r = QRectF(self.rect())
+
+        if t.id == "minimal":
+            # Pure modern Apple matte dark graphite with whisper-soft album tint
+            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
+            bg.setColorAt(0.0, QColor(t.bg_top))
+            bg.setColorAt(1.0, QColor(t.bg_bottom))
+            p.fillRect(r, bg)
+            if self.ambient is not None:
+                p.setOpacity(0.14)
+                p.drawImage(r, self.ambient)
+                p.setOpacity(1.0)
+            return
+
+        if t.id == "liquid":
+            # Pure Y2K Liquid Metal: sculptural brushed platinum + radial Oakley/MiniDisc chrome bezel halo
+            bg = QLinearGradient(r.topLeft(), r.bottomRight())
+            bg.setColorAt(0.0, QColor("#eef3f8"))
+            bg.setColorAt(0.35, QColor("#cdd6e2"))
+            bg.setColorAt(0.7, QColor("#aeb9c9"))
+            bg.setColorAt(1.0, QColor("#96a3b5"))
+            p.fillRect(r, bg)
+            # Diagonal liquid-chrome reflection band
+            band = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
+            band.setColorAt(0.0, QColor(255, 255, 255, 0))
+            band.setColorAt(0.38, QColor(255, 255, 255, 70))
+            band.setColorAt(0.46, QColor(255, 255, 255, 115))
+            band.setColorAt(0.55, QColor(255, 255, 255, 0))
+            p.fillRect(r, band)
+            # Sculpted concentric chrome bezel ring behind cover area
+            cx, cy = r.width() * 0.25, r.height() * 0.42
+            for rad, alpha in ((r.height() * 0.44, 65), (r.height() * 0.36, 45), (r.height() * 0.52, 30)):
+                p.setPen(QPen(QColor(255, 255, 255, alpha), 1.5))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(QPointF(cx, cy), rad, rad)
+            # Subtle cobalt ambient pulse
+            glow = QRadialGradient(QPointF(cx, cy), max(10.0, r.width() * 0.42))
+            glow.setColorAt(0.0, QColor(20, 115, 230, 38))
+            glow.setColorAt(1.0, QColor(20, 115, 230, 0))
+            p.fillRect(r, glow)
+            return
+
+        if t.id == "aero":
+            # Frutiger Aero: luminous sunlit sky-water gradient + glass bokeh orbs + aurora sweep
+            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
+            bg.setColorAt(0.0, QColor("#effcff"))
+            bg.setColorAt(0.45, QColor("#bdebfa"))
+            bg.setColorAt(1.0, QColor("#7ecbf0"))
+            p.fillRect(r, bg)
+            # Sunlit top-left Aero glow
+            sun = QRadialGradient(QPointF(r.width() * 0.18, r.height() * 0.12), max(10.0, r.width() * 0.55))
+            sun.setColorAt(0.0, QColor(255, 255, 255, 195))
+            sun.setColorAt(0.5, QColor(180, 245, 255, 80))
+            sun.setColorAt(1.0, QColor(180, 245, 255, 0))
+            p.fillRect(r, sun)
+            # Sweeping translucent Aero glass ribbon
+            ribbon = QPainterPath()
+            ribbon.moveTo(0, r.height() * 0.68)
+            ribbon.cubicTo(r.width() * 0.3, r.height() * 0.44, r.width() * 0.68, r.height() * 0.82, r.width(), r.height() * 0.52)
+            ribbon.lineTo(r.width(), r.height())
+            ribbon.lineTo(0, r.height())
+            ribbon.closeSubpath()
+            rg = QLinearGradient(0, r.height() * 0.45, 0, r.height())
+            rg.setColorAt(0.0, QColor(255, 255, 255, 95))
+            rg.setColorAt(1.0, QColor(85, 210, 245, 45))
+            p.fillPath(ribbon, rg)
+            # Floating soft translucent glass bokeh circles
+            p.setPen(QPen(QColor(255, 255, 255, 120), 1.2))
+            for bx, by, br, al in (
+                (0.78, 0.16, 56, 75),
+                (0.86, 0.28, 28, 90),
+                (0.66, 0.22, 22, 65),
+                (0.90, 0.62, 42, 60),
+                (0.54, 0.72, 18, 55),
+            ):
+                oc = QPointF(r.width() * bx, r.height() * by)
+                og = QRadialGradient(oc - QPointF(br * 0.25, br * 0.25), br * 1.2)
+                og.setColorAt(0.0, QColor(255, 255, 255, al + 45))
+                og.setColorAt(0.7, QColor(210, 248, 255, al))
+                og.setColorAt(1.0, QColor(255, 255, 255, 0))
+                p.setBrush(og)
+                p.drawEllipse(oc, br, br)
+            return
+
+        if t.id == "kawaii":
+            # Strawberry Milk (Hello Kitty Y2K Pink): creamy pearl gradient + Y2K sparkles & pastel hearts
+            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
+            bg.setColorAt(0.0, QColor("#fff9fc"))
+            bg.setColorAt(0.55, QColor("#ffe3f0"))
+            bg.setColorAt(1.0, QColor("#ffc6df"))
+            p.fillRect(r, bg)
+            # Soft rosy-pearl radial bloom
+            bloom = QRadialGradient(QPointF(r.width() * 0.28, r.height() * 0.36), max(10.0, r.width() * 0.5))
+            bloom.setColorAt(0.0, QColor(255, 255, 255, 190))
+            bloom.setColorAt(0.6, QColor(255, 170, 212, 65))
+            bloom.setColorAt(1.0, QColor(255, 170, 212, 0))
+            p.fillRect(r, bloom)
+            # Floating soft pearl dots
+            p.setPen(Qt.NoPen)
+            for bx, by, br, al in ((0.82, 0.18, 44, 110), (0.89, 0.32, 22, 125), (0.72, 0.72, 34, 90), (0.58, 0.14, 16, 115)):
+                p.setBrush(QColor(255, 255, 255, al))
+                p.drawEllipse(QPointF(r.width() * bx, r.height() * by), br, br)
+            # Crisp 4-point Y2K sparkle stars
+            for sx, sy, sz in ((0.76, 0.15, 11), (0.88, 0.22, 8), (0.64, 0.26, 7), (0.92, 0.54, 10), (0.52, 0.74, 8)):
+                cx, cy = r.width() * sx, r.height() * sy
+                star = QPainterPath()
+                star.moveTo(cx, cy - sz)
+                star.quadTo(cx, cy, cx + sz, cy)
+                star.quadTo(cx, cy, cx, cy + sz)
+                star.quadTo(cx, cy, cx - sz, cy)
+                star.quadTo(cx, cy, cx, cy - sz)
+                p.fillPath(star, QColor(255, 255, 255, 225))
+            return
+
+        # Default: 2006 Apple Tuner (dark ambient album bleed + radial glow)
         p.fillRect(r, QColor("#07090c"))
         if self.ambient is not None:
             p.setOpacity(0.55)

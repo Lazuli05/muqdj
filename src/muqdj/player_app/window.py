@@ -41,29 +41,31 @@ class MiniBar(QFrame):
         lay.setSpacing(12)
 
         self.thumb = QToolButton()
-        self.thumb.setFixedSize(56, 56)
-        self.thumb.setIconSize(QSize(52, 52))
+        self.thumb.setFixedSize(54, 54)
+        self.thumb.setIconSize(QSize(50, 50))
         self.thumb.setCursor(Qt.PointingHandCursor)
-        self.thumb.setStyleSheet("QToolButton { border: 1px solid #4a5462; border-radius: 8px; background: #0b0e12; }")
-        self.thumb.setToolTip("Open the player")
+        self.thumb.setStyleSheet(
+            "QToolButton { border: 1px solid rgba(255,255,255,48); border-radius: 10px; background: #0b0e12; }"
+            "QToolButton:hover { border-color: #4fd8ff; }"
+        )
+        self.thumb.setToolTip("Open Now Playing")
         self.thumb.clicked.connect(go_player)
         lay.addWidget(self.thumb)
 
         info = QVBoxLayout()
+        info.setContentsMargins(0, 0, 0, 0)
         info.setSpacing(1)
         self.title = label("Nothing playing")
-        self.title.setStyleSheet("font-weight: 700; font-size: 13px;")
+        self.title.setStyleSheet("font-weight: 600; font-size: 13px;")
         self.artist = label("Press DJ to let the music pick itself", "Faint")
         info.addWidget(self.title)
         info.addWidget(self.artist)
         box = self.info_box = QWidget()
         box.setLayout(info)
-        box.setFixedWidth(250)
+        box.setFixedWidth(240)
+        box.setCursor(Qt.PointingHandCursor)
+        box.mouseReleaseEvent = lambda e: go_player() if e.button() == Qt.LeftButton else None
         lay.addWidget(box)
-
-        self.heart = BlobButton("heart", 32, checkable=True, tip="Favorite track (F)")
-        self.heart.clicked.connect(lambda: state.toggle_favorite())
-        lay.addWidget(self.heart)
 
         lay.addWidget(Transport(state, big=False))
 
@@ -73,6 +75,10 @@ class MiniBar(QFrame):
         lay.addWidget(self.pos)
         lay.addWidget(self.seek, 1)
         lay.addWidget(self.dur)
+
+        self.heart = BlobButton("heart", 32, checkable=True, tip="Favorite track (F)")
+        self.heart.clicked.connect(lambda: state.toggle_favorite())
+        lay.addWidget(self.heart)
 
         self.mute_btn = QToolButton()
         self.mute_btn.setFixedSize(26, 26)
@@ -86,7 +92,7 @@ class MiniBar(QFrame):
         self.vol.setCursor(Qt.PointingHandCursor)
         self.vol.setValue(int(round(state.volume * 100)))
         self.vol.valueChanged.connect(lambda v: state.set_volume(v / 100.0))
-        self.mini_btn = BlobButton("mini", 32, tip="Car-Stereo Faceplate Mini-Player")
+        self.mini_btn = BlobButton("mini", 32, tip="Popup Mini-Player")
         self.mini_btn.clicked.connect(self.faceplate_requested.emit)
         lay.addWidget(self.mute_btn)
         lay.addWidget(self.vol)
@@ -103,6 +109,16 @@ class MiniBar(QFrame):
         state.covers.ready.connect(self._cover_ready)
         self._sync_volume(state.volume, state.muted)
         self._thumb()
+
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.thumb.setStyleSheet(
+            f"QToolButton {{ border: 1px solid {t.edge}; border-radius: 10px; background: {t.panel}; }}"
+            f"QToolButton:hover {{ border-color: {t.accent}; }}"
+        )
+        self._sync_volume(self.state.volume, self.state.muted)
+        self.seek.update()
+        self.update()
 
     def set_compact(self, compact: bool):
         self.info_box.setFixedWidth(155 if compact else 250)
@@ -150,6 +166,7 @@ class MiniBar(QFrame):
                 self.thumb.setIcon(theme.icon("dj", theme.AQUA, size=26))
                 return
         self.thumb.setIcon(QIcon(QPixmap.fromImage(img)))
+        self.seek.set_accent(accent_of(img))
 
 
 class Toast(QFrame):
@@ -157,13 +174,7 @@ class Toast(QFrame):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setStyleSheet(
-            f"QFrame {{ background: {theme.AQUA_GLOSS}; border: 1px solid #8fe9ff; border-radius: 17px; }}"
-            "QLabel { color: #03202c; font-weight: 800; letter-spacing: 0.4px; background: transparent; }"
-            "QPushButton { background: rgba(3, 32, 44, 210); color: #9af3ff; border: 1px solid #083e54;"
-            " border-radius: 10px; padding: 3px 10px; font-family: 'Michroma'; font-size: 8px; font-weight: 700; }"
-            "QPushButton:hover { background: #03202c; color: white; }"
-        )
+        self.refresh_theme()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(18, 7, 14, 7)
         lay.setSpacing(12)
@@ -179,6 +190,16 @@ class Toast(QFrame):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)
+
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.setStyleSheet(
+            f"QFrame {{ background: {t.aqua_gloss_css}; border: 1px solid {t.btn_on_border}; border-radius: 17px; }}"
+            f"QLabel {{ color: {t.accent_fg}; font-weight: 700; letter-spacing: 0.2px; background: transparent; }}"
+            f"QPushButton {{ background: rgba(0, 0, 0, 65); color: {t.accent_fg}; border: 1px solid rgba(255,255,255,60);"
+            " border-radius: 10px; padding: 3px 10px; font-size: 10px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(0, 0, 0, 110); color: white; }"
+        )
 
     def _trigger_action(self):
         cb = self._cb
@@ -370,7 +391,7 @@ class FaceplateMiniWindow(QWidget):
             lbl.setFont(theme.body_font(10))
             lbl.setStyleSheet(f"color: {theme.FAINT};")
         self.seek = SeekBar()
-        self.seek.setFixedHeight(14)
+        self.seek.setFixedHeight(18)
         self.seek.seeked.connect(state.seek)
         seek_row.addWidget(self.pos_lbl)
         seek_row.addWidget(self.seek, 1)
@@ -438,11 +459,7 @@ class FaceplateMiniWindow(QWidget):
         p.drawPath(clip)
         p.end()
         self.thumb.setPixmap(px)
-        lo, hi = c.darker(135).name(), c.lighter(120).name()
-        self.seek.setStyleSheet(
-            "QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: rgba(255,255,255,22); }"
-            f"QSlider::sub-page:horizontal {{ border-radius: 2px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {lo}, stop:1 {hi}); }}"
-        )
+        self.seek.set_accent(c)
 
     def _sync(self, *_):
         s = self.state
@@ -470,6 +487,20 @@ class FaceplateMiniWindow(QWidget):
         for lbl in (self.pos_lbl, self.dur_lbl):
             lbl.setFont(theme.body_font(10))
         self._sync()
+
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.title_lbl.setStyleSheet(f"color: {t.text};")
+        self.artist_lbl.setStyleSheet(f"color: {t.muted};")
+        for lbl in (self.pos_lbl, self.dur_lbl):
+            lbl.setStyleSheet(f"color: {t.faint};")
+        self.restore_btn.setIcon(theme.icon("expand", t.muted, t.text, 14))
+        self.restore_btn.setStyleSheet(
+            f"QToolButton {{ border: 1px solid {t.edge}; border-radius: 13px; background: {t.chip_bg}; }}"
+            f"QToolButton:hover {{ border-color: {t.accent}; }}"
+        )
+        self.seek.update()
+        self.update()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -528,11 +559,11 @@ class WelcomeOverlay(QWidget):
 
         row = QHBoxLayout()
         row.setSpacing(12)
-        open_btn = QPushButton("OPEN DATABASE (.DB)…")
+        open_btn = QPushButton("Open Database (.db)…")
         open_btn.setObjectName("PillAqua")
         open_btn.setCursor(Qt.PointingHandCursor)
         open_btn.clicked.connect(self.open_requested.emit)
-        enc_btn = QPushButton("LAUNCH ENCODER")
+        enc_btn = QPushButton("Launch Encoder")
         enc_btn.setObjectName("Pill")
         enc_btn.setCursor(Qt.PointingHandCursor)
         enc_btn.clicked.connect(self.encoder_requested.emit)
@@ -595,10 +626,10 @@ class MainWindow(QMainWindow):
         sl = QVBoxLayout(side)
         sl.setContentsMargins(14, 18, 14, 14)
         sl.setSpacing(9)
-        logo = label()
-        logo.setPixmap(theme.icon_pixmap("dj", theme.AQUA, 38))
-        logo.setAlignment(Qt.AlignCenter)
-        sl.addWidget(logo)
+        self._logo = label()
+        self._logo.setPixmap(theme.icon_pixmap("dj", theme.AQUA, 38))
+        self._logo.setAlignment(Qt.AlignCenter)
+        sl.addWidget(self._logo)
         b1 = label("MUQ·DJ", "Brand")
         b1.setAlignment(Qt.AlignCenter)
         b2 = label(f"PLAYER {__version__}", "BrandSub")
@@ -635,11 +666,13 @@ class MainWindow(QMainWindow):
         self.map_tab = 3
         self.tagger_tab = 4
         self.encoder_tab = 5
+        self._tab_specs = tabs
+        t_cur = theme.active_theme()
         for i, (name, ic, page) in enumerate(tabs):
             b = QToolButton()
             b.setObjectName("SideTab")
             b.setText(name)
-            b.setIcon(theme.icon(ic, theme.MUTED, "#03202c", 24))
+            b.setIcon(theme.icon(ic, t_cur.muted, t_cur.accent_fg, 24))
             b.setIconSize(QSize(24, 24))
             b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             b.setCheckable(True)
@@ -659,19 +692,21 @@ class MainWindow(QMainWindow):
         self.tabs.idClicked.connect(self.go)
         sl.addStretch(1)
 
-        self.font_btn = QPushButton("FONT")
-        self.font_btn.setObjectName("MiniChip")
-        self.font_btn.setCursor(Qt.PointingHandCursor)
-        self.font_btn.setToolTip("Choose app font family")
-        self.font_btn.clicked.connect(self._font_menu)
-        sl.addWidget(self.font_btn, 0, Qt.AlignHCenter)
+        self.theme_btn = QPushButton(f"Theme\n{t_cur.short}")
+        self.theme_btn.setObjectName("DbBadge")
+        self.theme_btn.setFixedWidth(84)
+        self.theme_btn.setCursor(Qt.PointingHandCursor)
+        self.theme_btn.setToolTip("Switch visual theme or font")
+        self.theme_btn.clicked.connect(self._appearance_menu)
+        sl.addWidget(self.theme_btn, 0, Qt.AlignHCenter)
 
-        self.db_badge = QPushButton("NO DB\nClick to open")
+        self.db_badge = QPushButton("No DB\nClick to open")
         self.db_badge.setObjectName("DbBadge")
+        self.db_badge.setFixedWidth(84)
         self.db_badge.setCursor(Qt.PointingHandCursor)
-        self.db_badge.setToolTip("Switch database, reload library, or open Popup Mini-Player")
+        self.db_badge.setToolTip("Switch database, reload library, or open Mini-Player")
         self.db_badge.clicked.connect(self._db_badge_menu)
-        sl.addWidget(self.db_badge)
+        sl.addWidget(self.db_badge, 0, Qt.AlignHCenter)
 
         main.addWidget(side)
         main.addWidget(self.stack, 1)
@@ -833,6 +868,48 @@ class MainWindow(QMainWindow):
         if path:
             self._open_db_safe(path)
 
+    def _apply_theme(self, theme_id: str):
+        key = theme.set_theme(theme_id)
+        t = theme.active_theme()
+        self.state.settings.setValue("theme", key)
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(theme.build_stylesheet())
+        self._logo.setPixmap(theme.icon_pixmap("dj", t.accent, 38))
+        for i, (_, ic, _) in enumerate(self._tab_specs):
+            btn = self.tabs.button(i)
+            if btn is not None:
+                btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 24))
+        self.theme_btn.setText(f"Theme\n{t.short}")
+        self.toast.refresh_theme()
+        self.player.refresh_theme()
+        self.mini.refresh_theme()
+        self.faceplate.refresh_theme()
+        self.map.canvas._invalidate_cache()
+        self.map.canvas.update()
+        self.albums.refresh_theme()
+        self.playlists._reload()
+        self.playlists.update()
+        if sys.platform == "win32":
+            dark_title_bar(int(self.winId()), caption=t.titlebar_bgr, enabled=not t.is_light)
+        self.state.toast.emit(f"Theme: {t.name}")
+
+    def _appearance_menu(self):
+        m = QMenu(self)
+        cur_t = theme.current_theme()
+        for tid, spec in theme.THEMES.items():
+            act = m.addAction(spec.name, lambda k=tid: self._apply_theme(k))
+            act.setCheckable(True)
+            act.setChecked(tid == cur_t)
+        m.addSeparator()
+        fsub = m.addMenu("Font")
+        cur_f = theme.current_font_preset()
+        for pid, (title, _, _) in theme.FONT_PRESETS.items():
+            act = fsub.addAction(title, lambda p=pid: self._apply_font_preset(p))
+            act.setCheckable(True)
+            act.setChecked(pid == cur_f)
+        m.exec(self.theme_btn.mapToGlobal(QPoint(self.theme_btn.width() + 6, 0)))
+
     def _apply_font_preset(self, preset_id: str):
         key = theme.set_font_preset(preset_id)
         self.state.settings.setValue("font_preset", key)
@@ -842,16 +919,7 @@ class MainWindow(QMainWindow):
             app.setStyleSheet(theme.build_stylesheet())
         self.player.refresh_fonts()
         self.faceplate.refresh_fonts()
-        self.state.toast.emit(f"Font switched to {theme.FONT_PRESETS[key][0]}")
-
-    def _font_menu(self):
-        m = QMenu(self)
-        cur = theme.current_font_preset()
-        for pid, (title, _, _) in theme.FONT_PRESETS.items():
-            act = m.addAction(title, lambda p=pid: self._apply_font_preset(p))
-            act.setCheckable(True)
-            act.setChecked(pid == cur)
-        m.exec(self.font_btn.mapToGlobal(QPoint(self.font_btn.width() + 6, 0)))
+        self.state.toast.emit(f"Font: {theme.FONT_PRESETS[key][0]}")
 
     def _db_badge_menu(self):
         m = QMenu(self)
@@ -864,6 +932,12 @@ class MainWindow(QMainWindow):
         if self.state.db is not None:
             m.addAction(theme.icon("refresh"), "Reload Library", self.encoder.reload)
         m.addSeparator()
+        tsub = m.addMenu(theme.icon("sparkle", theme.AQUA), "Theme")
+        cur_t = theme.current_theme()
+        for tid, spec in theme.THEMES.items():
+            act = tsub.addAction(spec.name, lambda k=tid: self._apply_theme(k))
+            act.setCheckable(True)
+            act.setChecked(tid == cur_t)
         fsub = m.addMenu("Font")
         cur = theme.current_font_preset()
         for pid, (title, _, _) in theme.FONT_PRESETS.items():
@@ -928,7 +1002,8 @@ class MainWindow(QMainWindow):
     def showEvent(self, e):
         super().showEvent(e)
         if sys.platform == "win32":
-            dark_title_bar(int(self.winId()))
+            t = theme.active_theme()
+            dark_title_bar(int(self.winId()), caption=t.titlebar_bgr, enabled=not t.is_light)
             if self.thumbbar is not None:
                 QTimer.singleShot(800, self.thumbbar.ensure)
 

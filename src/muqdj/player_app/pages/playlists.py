@@ -95,16 +95,15 @@ class PlaylistsPage(QWidget):
         side = QVBoxLayout()
         side.setSpacing(8)
         head = QHBoxLayout()
+        head.setSpacing(6)
         head.addWidget(label("Playlists", "Title"))
         head.addStretch(1)
-        vibe_btn = BlobButton("dj", 32, tip="Create a Vibe / DJ Playlist from the current track")
-        vibe_btn.clicked.connect(self._save_vibe_playlist)
-        imp_btn = BlobButton("import_m3u", 32, tip="Import M3U / M3U8 playlist")
-        imp_btn.clicked.connect(self._import_m3u)
-        new_btn = BlobButton("plus", 32, tip="New playlist")
+        new_btn = BlobButton("plus", 32, "New", tip="Create a new playlist")
         new_btn.clicked.connect(lambda: ask_new_playlist(state, self))
-        for b in (vibe_btn, imp_btn, new_btn):
-            head.addWidget(b)
+        self.more_btn = BlobButton("more", 32, tip="More playlist actions: Vibe Playlist, Import M3U")
+        self.more_btn.clicked.connect(self._more_menu)
+        head.addWidget(new_btn)
+        head.addWidget(self.more_btn)
         side.addLayout(head)
         side.addWidget(label("Drop songs here from any list or the map.", "Faint"))
         self.list = PlaylistList(state)
@@ -157,8 +156,8 @@ class PlaylistsPage(QWidget):
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        play = BlobButton("play", 38, "PLAY")
-        shuf = BlobButton("shuffle", 38, "SHUFFLE")
+        play = BlobButton("play", 38, "Play")
+        shuf = BlobButton("shuffle", 38, "Shuffle")
         dj = BlobButton("dj", 38, "DJ")
         play.clicked.connect(lambda: self.pl and state.play_list(self.pl.track_ids, mode="playlist"))
         shuf.clicked.connect(lambda: self.pl and state.play_list(self.pl.track_ids, shuffle=True, mode="playlist"))
@@ -168,14 +167,14 @@ class PlaylistsPage(QWidget):
         row.addStretch(1)
         info.addLayout(row)
 
-        # Inline management actions row
+        # Inline management actions row (unified machined-glass pills)
         act = QHBoxLayout()
         act.setSpacing(6)
-        self.rename_btn = QPushButton("RENAME")
-        self.dup_btn = QPushButton("DUPLICATE")
-        self.exp_btn = QPushButton("EXPORT M3U")
-        self.restore_btn = QPushButton("RESTORE REMOVED")
-        self.del_btn = QPushButton("DELETE")
+        self.rename_btn = QPushButton("Rename")
+        self.dup_btn = QPushButton("Duplicate")
+        self.exp_btn = QPushButton("Export M3U")
+        self.restore_btn = QPushButton("Restore Hidden")
+        self.del_btn = QPushButton("Delete")
         for b in (self.rename_btn, self.dup_btn, self.exp_btn, self.restore_btn, self.del_btn):
             b.setObjectName("MiniChip")
             b.setCursor(Qt.PointingHandCursor)
@@ -215,6 +214,12 @@ class PlaylistsPage(QWidget):
         state.playlists_changed.connect(self._reload)
         state.covers.ready.connect(self._on_cover_ready)
 
+    def _more_menu(self):
+        m = QMenu(self)
+        m.addAction(theme.icon("dj", theme.AQUA), "Create Vibe Playlist from Current Track…", self._save_vibe_playlist)
+        m.addAction(theme.icon("import_m3u"), "Import M3U / M3U8 Playlist…", self._import_m3u)
+        m.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
+
     def showEvent(self, e):
         super().showEvent(e)
         if self._mosaic_dirty and self.pl is not None:
@@ -250,8 +255,9 @@ class PlaylistsPage(QWidget):
                 hint.setFlags(Qt.NoItemFlags)
                 hint.setForeground(QColor(theme.FAINT))
                 self.list.addItem(hint)
+            t = theme.active_theme()
             for p in group:
-                it = QListWidgetItem(theme.icon(icon, theme.MUTED, "#03202c"), f"{p.name}   ·  {len(p.track_ids)}")
+                it = QListWidgetItem(theme.icon(icon, t.muted, t.accent_fg), f"{p.name}   ·  {len(p.track_ids)}")
                 it.setData(Qt.UserRole, p.id)
                 self.list.addItem(it)
                 if p.id == keep:
@@ -288,7 +294,13 @@ class PlaylistsPage(QWidget):
         self.meta.setText(f"{len(p.track_ids)} songs  ·  {fmt_time(dur)}")
         self.rename_btn.setVisible(is_user)
         self.del_btn.setVisible(is_user)
-        self.restore_btn.setVisible(not is_user)
+        has_hidden = False
+        if not is_user and self.state.db is not None:
+            try:
+                has_hidden = bool(self.state.db.genre_playlist_removed(p.id))
+            except Exception:
+                has_hidden = False
+        self.restore_btn.setVisible(has_hidden)
         self.reorder_hint.setText(
             "Drag rows to reorder · Press Delete to remove" if is_user else "Press Delete to hide tracks from this genre"
         )

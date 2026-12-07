@@ -14,7 +14,7 @@ from ..widgets import BlobButton, CoverArt, label
 from .dbbrowser import DbBrowser
 
 HEADERS = ["All", "Artists", "Genres", "Database"]
-SORTS = [("artist", "ARTIST"), ("album", "ALBUM"), ("year", "YEAR"), ("tracks", "TRACKS"), ("favorites", "FAVORITES")]
+SORTS = [("artist", "Artist"), ("album", "Album"), ("year", "Year"), ("tracks", "Tracks"), ("favorites", "Favorites")]
 
 
 def album_tile(a: Album) -> Tile:
@@ -52,8 +52,8 @@ class AlbumDetail(QWidget):
         right.addSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(8)
-        play = BlobButton("play", 38, "PLAY")
-        shuf = BlobButton("shuffle", 38, "SHUFFLE")
+        play = BlobButton("play", 38, "Play")
+        shuf = BlobButton("shuffle", 38, "Shuffle")
         tag = BlobButton("tag", 38, tip="Edit album files in Tagger")
         play.clicked.connect(lambda: self.album and state.play_album(self.album))
         shuf.clicked.connect(lambda: self.album and state.play_album(self.album, shuffle=True))
@@ -173,14 +173,11 @@ class AlbumsPage(QWidget):
         seg.setSpacing(0)
         self.seg = QButtonGroup(self)
         for i, name in enumerate(HEADERS):
-            b = QPushButton(name.upper())
+            b = QPushButton(name)
             b.setObjectName("Seg")
+            b.setProperty("segPos", "first" if i == 0 else ("last" if i == len(HEADERS) - 1 else "mid"))
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            if i == 0:
-                b.setStyleSheet("border-top-left-radius: 15px; border-bottom-left-radius: 15px;")
-            if i == len(HEADERS) - 1:
-                b.setStyleSheet("border-top-right-radius: 15px; border-bottom-right-radius: 15px;")
             self.seg.addButton(b, i)
             seg.addWidget(b)
         self.seg.button(0).setChecked(True)
@@ -204,16 +201,17 @@ class AlbumsPage(QWidget):
         top.addWidget(shuf)
         root.addLayout(top)
 
-        # Sort pills row (shown on All Albums view)
+        # Sort pills row (quiet glass pills, Apple 2006 hierarchy)
         self.sort_bar = QWidget()
         sbl = QHBoxLayout(self.sort_bar)
-        sbl.setContentsMargins(0, 0, 0, 2)
-        sbl.setSpacing(6)
+        sbl.setContentsMargins(0, 2, 0, 2)
+        sbl.setSpacing(4)
         sbl.addWidget(label("SORT", "Section"))
+        sbl.addSpacing(4)
         self.sort_group = QButtonGroup(self)
         for idx, (key, title) in enumerate(SORTS):
             b = QPushButton(title)
-            b.setObjectName("MiniChip")
+            b.setObjectName("GhostPill")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             if key == self.sort_key:
@@ -249,6 +247,16 @@ class AlbumsPage(QWidget):
         state.stats_changed.connect(self._stats_changed)
         self.header = 0
         self._update_chrome()
+
+    def refresh_theme(self):
+        t = theme.active_theme()
+        self.detail.artist_btn.setStyleSheet(f"font-size: 15px; color: {t.accent}; font-weight: 700;")
+        self.all_grid.viewport().update()
+        self.folder_grid.viewport().update()
+        self.drill_grid.viewport().update()
+        self.detail.cover._cache = None
+        self.detail.cover.update()
+        self.update()
 
     def _stats_changed(self):
         if self.header == 0 and self.sort_key == "favorites" and not self.history and not self.search.text().strip():
@@ -383,11 +391,14 @@ class AlbumsPage(QWidget):
         show_sort = self.header == 0 and not deep and not self.search.text().strip()
         self.sort_bar.setVisible(show_sort)
 
-        # Rebuild clickable breadcrumbs
+        # Rebuild clickable breadcrumbs cleanly (detach immediately so no ghost label lingers)
         while self.crumb_bar.count():
             item = self.crumb_bar.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         for idx, text in enumerate(self._crumbs):
             if idx > 0:
                 sep = label("›", "Crumb")

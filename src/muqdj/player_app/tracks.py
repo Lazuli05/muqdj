@@ -157,6 +157,7 @@ class TrackModel(QAbstractTableModel):
     def __init__(self, state: PlayerState, show_album: bool):
         super().__init__()
         self.state = state
+        self.show_album = show_album
         self.ids: list[int] = []
         self.reorderable = False
         self.cols = ["#", "Title", "Artist", "Album", "Time"] if show_album else ["#", "Title", "Artist", "Time"]
@@ -235,7 +236,7 @@ class TrackModel(QAbstractTableModel):
 
         if role == Qt.DisplayRole:
             if col == "#":
-                return ">" if playing else (t.track_no or index.row() + 1)
+                return ">" if playing else (index.row() + 1 if self.show_album else (t.track_no or index.row() + 1))
             if col == "Title":
                 prefix = "♥ " if fav else ""
                 suffix = "  ◦" if not encoded else ""
@@ -286,7 +287,7 @@ class TrackList(QTableView):
         self.setAlternatingRowColors(True)
         self.setWordWrap(False)
         self.verticalHeader().hide()
-        self.verticalHeader().setDefaultSectionSize(34)
+        self.verticalHeader().setDefaultSectionSize(38)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.smooth = SmoothScroll(self, step=102)

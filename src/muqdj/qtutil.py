@@ -10,8 +10,8 @@ from pathlib import Path
 log = logging.getLogger("muqdj.qtutil")
 
 
-def dark_title_bar(hwnd: int, caption: int = 0x00120E0D):
-    """Ask Windows 10/11 for a dark title bar (no-op elsewhere or on failure)."""
+def dark_title_bar(hwnd: int, caption: int = 0x00120E0D, enabled: bool = True):
+    """Ask Windows 10/11 for a dark or custom-tinted title bar (no-op elsewhere or on failure)."""
     if sys.platform != "win32" or not hwnd:
         return
     try:
@@ -26,7 +26,7 @@ def dark_title_bar(hwnd: int, caption: int = 0x00120E0D):
         dwm.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
         dwm.restype = ctypes.c_long
 
-        value = ctypes.c_int(1)
+        value = ctypes.c_int(1 if enabled else 0)
         hr = dwm(wintypes.HWND(hwnd), 20, ctypes.byref(value), ctypes.sizeof(value))
         if hr != 0:
             # Windows 10 < 20H1 fallback attribute id.
