@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSize, QVariantAnimation, Qt, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath,
-                           QRadialGradient)
+                           QPixmap, QRadialGradient, QTransform)
 from PySide6.QtMultimedia import QMediaPlayer
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QSlider, QStackedWidget, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QSizePolicy, QSlider, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from ...core.audio import AudioSpecs
 from ...core.dj import DJ_PRESETS, DJPickReason, DJSettings
 from .. import theme
 from ..state import PlayerState
 from ..tracks import ask_new_playlist, fmt_time, track_menu
-from ..widgets import (BeatMeter, BlobButton, CoverArt, LcdTelemetryStrip, LyricsView, SeekBar, SmoothScroll,
+from ..widgets import (BeatMeter, BlobButton, CoverArt, LyricsView, SeekBar, SmoothScroll,
                        Visualizer, accent_of, label, shade)
 
 KNOBS = [
@@ -424,239 +424,312 @@ class QueueListWidget(QListWidget):
             self.reordered.emit(src, dst)
 
 
-class UpNextPanel(QWidget):
-    """Queue manager with drag-to-reorder + live AI DJ 3-track lookahead."""
+class CoverBackPanel(QFrame):
+    """Back side of the flippable album cover: DJ Queue + Lookahead, or Album/Folder Tracklist."""
+
+    flip_back = Signal()
 
     def __init__(self, state: PlayerState):
         super().__init__()
         self.state = state
+        self.setObjectName("Glass")
+        self._mode = "queue"  # "dj", "album", "queue"
+        self._album_ids: list[int] = []
+
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(6)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(8)
 
-        self.queue_list = QueueListWidget()
-        self.queue_list.itemDoubleClicked.connect(self._jump)
-        self.queue_list.reordered.connect(self._reordered)
-        self.queue_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.queue_list.customContextMenuRequested.connect(self._menu)
-        lay.addWidget(self.queue_list, 3)
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        self.heading = label("UP NEXT", "Section")
+        head.addWidget(self.heading, 1)
 
-        self.dj_box = QFrame()
-        self.dj_box.setObjectName("Glass")
-        dl = QVBoxLayout(self.dj_box)
-        dl.setContentsMargins(12, 8, 12, 8)
-        dl.setSpacing(4)
-        dh = QHBoxLayout()
-        dh.addWidget(label("AI DJ LOOKAHEAD", "Section"))
-        dh.addStretch(1)
         self.reroll_btn = QPushButton("RE-ROLL")
         self.reroll_btn.setObjectName("MiniChip")
         self.reroll_btn.setCursor(Qt.PointingHandCursor)
         self.reroll_btn.clicked.connect(state.reroll_dj_lookahead)
-        dh.addWidget(self.reroll_btn)
-        dl.addLayout(dh)
+        head.addWidget(self.reroll_btn)
 
-        self.lookahead_list = QListWidget()
-        self.lookahead_list.setFixedHeight(96)
-        self.lookahead_list.itemDoubleClicked.connect(self._play_lookahead)
-        self.lookahead_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.lookahead_list.customContextMenuRequested.connect(self._lookahead_menu)
-        dl.addWidget(self.lookahead_list)
-        lay.addWidget(self.dj_box, 0)
+        self.save_btn = QPushButton("SAVE")
+        self.save_btn.setObjectName("MiniChip")
+        self.save_btn.setCursor(Qt.PointingHandCursor)
+        self.save_btn.setToolTip("Save current queue as a playlist")
+        self.save_btn.clicked.connect(self._save_playlist)
+        head.addWidget(self.save_btn)
 
-        state.queue_changed.connect(self.refresh)
-        state.track_changed.connect(lambda _: self.refresh())
-        state.dj_lookahead_changed.connect(self._refresh_lookahead)
-        state.mode_changed.connect(self._refresh_lookahead)
-        self.refresh()
+        self.flip_btn = QPushButton("COVER")
+        self.flip_btn.setObjectName("MiniChip")
+        self.flip_btn.setCursor(Qt.PointingHandCursor)
+        self.flip_btn.setToolTip("Flip back to album cover")
+        self.flip_btn.clicked.connect(self.flip_back.emit)
+        head.addWidget(self.flip_btn)
+        lay.addLayout(head)
 
-    def refresh(self):
-        s = self.state
-        self.queue_list.blockSignals(True)
-        self.queue_list.clear()
-        if not s.queue:
-            empty = QListWidgetItem("Queue is empty — press DJ or play an album")
-            empty.setFlags(Qt.NoItemFlags)
-            empty.setForeground(QColor(theme.FAINT))
-            self.queue_list.addItem(empty)
-        else:
-            for idx, tid in enumerate(s.queue):
-                t = s.tracks.get(tid)
-                if not t:
-                    continue
-                is_cur = idx == s.pos
-                prefix = ">  " if is_cur else f"{idx + 1}.  "
-                txt = f"{prefix}{t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})"
-                it = QListWidgetItem(txt)
-                it.setData(Qt.UserRole, (idx, tid))
-                if is_cur:
-                    it.setForeground(QColor(theme.AQUA))
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                elif idx < s.pos:
-                    it.setForeground(QColor(theme.FAINT))
-                self.queue_list.addItem(it)
-            if 0 <= s.pos < self.queue_list.count():
-                self.queue_list.scrollToItem(self.queue_list.item(s.pos))
-        self.queue_list.blockSignals(False)
-        self._refresh_lookahead()
+        self.sub = label("", "Faint")
+        lay.addWidget(self.sub)
 
-    def _refresh_lookahead(self):
-        s = self.state
-        show = s.dj_on and bool(s.dj_lookahead)
-        self.dj_box.setVisible(show)
-        self.lookahead_list.clear()
-        if not show:
-            return
-        for rank, (tid, reason) in enumerate(s.dj_lookahead, start=1):
-            t = s.tracks.get(tid)
-            if not t:
-                continue
-            badge = f"VIBE {reason.vibe_pct}%"
-            if reason.used_blend:
-                badge += f" · BLEND {reason.blend_pct}%"
-            it = QListWidgetItem(f"+{rank}  {t.title}  —  {t.artist or 'Unknown'}   [{badge}]")
-            it.setData(Qt.UserRole, tid)
-            it.setForeground(QColor(theme.TEXT if rank == 1 else theme.MUTED))
-            self.lookahead_list.addItem(it)
-
-    def _jump(self, item: QListWidgetItem):
-        data = item.data(Qt.UserRole)
-        if data:
-            self.state.jump_to_queue(data[0])
-
-    def _reordered(self, src: int, dst: int):
-        if self.state.queue:
-            self.state.move_queue_item(src, dst)
-
-    def _menu(self, pos):
-        it = self.queue_list.itemAt(pos)
-        data = it.data(Qt.UserRole) if it else None
-        if not data:
-            return
-        idx, tid = data
-        if idx != self.state.pos:
-            m = QMenu(self)
-            m.addAction(theme.icon("play"), "Jump to track", lambda: self.state.jump_to_queue(idx))
-            m.addAction(theme.icon("trash", "#ff7a8a"), "Remove from queue", lambda: self.state.remove_from_queue([idx]))
-            m.addSeparator()
-            m.addAction(theme.icon("dj", theme.AQUA), "Track options…",
-                        lambda: track_menu(self.state, [tid], self, self.queue_list.viewport().mapToGlobal(pos)))
-            m.exec(self.queue_list.viewport().mapToGlobal(pos))
-        else:
-            track_menu(self.state, [tid], self, self.queue_list.viewport().mapToGlobal(pos))
-
-    def _play_lookahead(self, item: QListWidgetItem):
-        tid = item.data(Qt.UserRole)
-        if tid in self.state.tracks:
-            self.state.play_next([tid])
-            self.state.next()
-
-    def _lookahead_menu(self, pos):
-        it = self.lookahead_list.itemAt(pos)
-        tid = it.data(Qt.UserRole) if it else None
-        if tid in self.state.tracks:
-            track_menu(self.state, [tid], self, self.lookahead_list.viewport().mapToGlobal(pos))
-
-
-class SimilarPanel(QWidget):
-    """Top sonic neighbors for the playing track with similarity % bars and quick actions."""
-
-    def __init__(self, state: PlayerState):
-        super().__init__()
-        self.state = state
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 0)
-        lay.setSpacing(4)
-        self.list = QListWidget()
-        self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
-        self.list.verticalScrollBar().setSingleStep(16)
-        self.smooth = SmoothScroll(self.list, step=90)
-        self.list.itemDoubleClicked.connect(self._play_item)
+        self.list = QueueListWidget()
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
+        self.list.itemDoubleClicked.connect(self._activated)
+        self.list.reordered.connect(self._reordered)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.list, 1)
-        state.track_changed.connect(self.refresh)
-        state.library_changed.connect(lambda: self.refresh(state.current()))
 
-    def refresh(self, tid: int | None = None):
-        if tid is None:
-            tid = self.state.current()
+        state.queue_changed.connect(self.refresh)
+        state.track_changed.connect(lambda _: self.refresh())
+        state.dj_lookahead_changed.connect(self.refresh)
+        state.mode_changed.connect(self.refresh)
+        self.refresh()
+
+    def _save_playlist(self):
+        s = self.state
+        if self._mode == "album" and self._album_ids:
+            ids = list(self._album_ids)
+        elif s.dj_on:
+            ids = list(s.queue[s.pos :]) if s.pos >= 0 else []
+            ids += [tid for tid, _ in s.dj_lookahead if tid not in ids]
+        else:
+            ids = list(s.queue)
+        if ids:
+            ask_new_playlist(s, self, ids)
+
+    def refresh(self):
+        s = self.state
+        cur = s.current()
+        self.list.blockSignals(True)
         self.list.clear()
-        idx = self.state.index
-        if tid is None or idx is None or tid not in self.state.encoded:
-            it = QListWidgetItem("Play an encoded song to inspect sonic neighbors")
-            it.setFlags(Qt.NoItemFlags)
-            it.setForeground(QColor(theme.FAINT))
-            self.list.addItem(it)
+        self._album_ids = []
+
+        if s.dj_on:
+            self._mode = "dj"
+            self.list.setDragEnabled(False)
+            self.heading.setText("UP NEXT · AI DJ")
+            self.sub.setText("Double-click any upcoming pick to play now")
+            self.reroll_btn.setVisible(True)
+            self.save_btn.setVisible(bool(cur or s.dj_lookahead))
+
+            if cur is not None and cur in s.tracks:
+                t = s.tracks[cur]
+                it = QListWidgetItem(f">  {t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
+                it.setData(Qt.UserRole, ("cur", cur))
+                it.setForeground(QColor(theme.AQUA))
+                f = it.font()
+                f.setBold(True)
+                it.setFont(f)
+                self.list.addItem(it)
+
+            upcoming_manual = s.queue[s.pos + 1 :] if s.pos >= 0 else []
+            for offset, tid in enumerate(upcoming_manual, start=1):
+                t = s.tracks.get(tid)
+                if not t:
+                    continue
+                it = QListWidgetItem(f"{offset}.  {t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
+                it.setData(Qt.UserRole, ("queue", s.pos + offset, tid))
+                self.list.addItem(it)
+
+            for rank, (tid, reason) in enumerate(s.dj_lookahead, start=1):
+                t = s.tracks.get(tid)
+                if not t:
+                    continue
+                badge = f"VIBE {reason.vibe_pct}%"
+                if reason.used_blend:
+                    badge += f" · BLEND {reason.blend_pct}%"
+                it = QListWidgetItem(f"+{rank}  {t.title}  —  {t.artist or 'Unknown'}   [{badge}]")
+                it.setData(Qt.UserRole, ("lookahead", tid))
+                it.setForeground(QColor(theme.TEXT if rank == 1 else theme.MUTED))
+                self.list.addItem(it)
+
+            if self.list.count() == 0:
+                empty = QListWidgetItem("Press DJ to start an AI mix")
+                empty.setFlags(Qt.NoItemFlags)
+                empty.setForeground(QColor(theme.FAINT))
+                self.list.addItem(empty)
+        else:
+            alb = s.album_of.get(cur) if cur is not None else None
+            use_album = alb is not None and (
+                len(s.queue) <= 1 or (s.mode == "album" and set(s.queue).issubset(set(alb.track_ids)))
+            )
+            self.reroll_btn.setVisible(False)
+            if use_album and alb is not None:
+                self._mode = "album"
+                self.list.setDragEnabled(False)
+                self._album_ids = list(alb.track_ids)
+                self.heading.setText(alb.title.upper()[:34])
+                self.sub.setText(f"{alb.artist}  ·  {len(alb.track_ids)} tracks")
+                self.save_btn.setVisible(True)
+                for idx, tid in enumerate(alb.track_ids):
+                    t = s.tracks.get(tid)
+                    if not t:
+                        continue
+                    is_cur = tid == cur
+                    num = t.track_no or (idx + 1)
+                    prefix = ">  " if is_cur else f"{num:02d}.  "
+                    it = QListWidgetItem(f"{prefix}{t.title}   ({fmt_time(t.duration)})")
+                    it.setData(Qt.UserRole, ("album", idx, tid))
+                    if is_cur:
+                        it.setForeground(QColor(theme.AQUA))
+                        f = it.font()
+                        f.setBold(True)
+                        it.setFont(f)
+                    self.list.addItem(it)
+            elif s.queue:
+                self._mode = "queue"
+                self.list.setDragEnabled(True)
+                self.heading.setText("QUEUE")
+                self.sub.setText(f"{len(s.queue)} tracks · drag to reorder")
+                self.save_btn.setVisible(True)
+                for idx, tid in enumerate(s.queue):
+                    t = s.tracks.get(tid)
+                    if not t:
+                        continue
+                    is_cur = idx == s.pos
+                    prefix = ">  " if is_cur else f"{idx + 1}.  "
+                    it = QListWidgetItem(f"{prefix}{t.title}  —  {t.artist or 'Unknown'}  ({fmt_time(t.duration)})")
+                    it.setData(Qt.UserRole, ("queue", idx, tid))
+                    if is_cur:
+                        it.setForeground(QColor(theme.AQUA))
+                        f = it.font()
+                        f.setBold(True)
+                        it.setFont(f)
+                    elif idx < s.pos:
+                        it.setForeground(QColor(theme.FAINT))
+                    self.list.addItem(it)
+            else:
+                self._mode = "queue"
+                self.list.setDragEnabled(False)
+                self.heading.setText("QUEUE")
+                self.sub.setText("Nothing queued yet")
+                self.save_btn.setVisible(False)
+                empty = QListWidgetItem("Play an album, playlist, or press DJ")
+                empty.setFlags(Qt.NoItemFlags)
+                empty.setForeground(QColor(theme.FAINT))
+                self.list.addItem(empty)
+
+        self.list.blockSignals(False)
+
+    def _activated(self, it: QListWidgetItem):
+        data = it.data(Qt.UserRole)
+        if not data:
             return
-        neighbors = idx.neighbors_of(tid, k=12)
-        if not neighbors:
-            it = QListWidgetItem("No other encoded tracks in this library yet")
-            it.setFlags(Qt.NoItemFlags)
-            it.setForeground(QColor(theme.FAINT))
-            self.list.addItem(it)
-            return
-        for n_tid, score in neighbors:
-            t = self.state.tracks.get(n_tid)
-            if not t:
-                continue
-            pct = int(round(max(0.0, min(1.0, score)) * 100))
-            it = QListWidgetItem()
-            it.setData(Qt.UserRole, n_tid)
-            it.setSizeHint(QSize(0, 42))
-            self.list.addItem(it)
-            row = QWidget()
-            rl = QHBoxLayout(row)
-            rl.setContentsMargins(8, 3, 6, 3)
-            rl.setSpacing(8)
-            info = QVBoxLayout()
-            info.setSpacing(0)
-            tl = QLabel(t.title)
-            tl.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; font-size: 12px;")
-            al = QLabel(t.artist or "Unknown artist")
-            al.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px;")
-            info.addWidget(tl)
-            info.addWidget(al)
-            rl.addLayout(info, 1)
+        kind = data[0]
+        if kind == "queue":
+            self.state.jump_to_queue(data[1])
+        elif kind == "lookahead":
+            tid = data[1]
+            if tid in self.state.tracks:
+                self.state.play_next([tid])
+                self.state.next(auto=True)
+        elif kind == "album":
+            idx = data[1]
+            if self._album_ids and 0 <= idx < len(self._album_ids):
+                self.state.play_list(self._album_ids, start=idx, mode="album")
 
-            pct_lbl = QLabel(f"{pct}%")
-            pct_lbl.setFont(theme.display_font(8, 0.5))
-            pct_lbl.setStyleSheet(f"color: {theme.AQUA};")
-            pct_lbl.setFixedWidth(36)
-            pct_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            rl.addWidget(pct_lbl)
-
-            for ic, tip, fn in (
-                ("play", "Play now", lambda _=False, x=n_tid: self.state.play_list([x])),
-                ("queue", "Play next", lambda _=False, x=n_tid: self.state.play_next([x])),
-                ("dj", "Start DJ from this track", lambda _=False, x=n_tid: self.state.start_dj(x)),
-            ):
-                b = QToolButton()
-                b.setIcon(theme.icon(ic, theme.MUTED, theme.AQUA, 14))
-                b.setIconSize(QSize(14, 14))
-                b.setFixedSize(24, 24)
-                b.setCursor(Qt.PointingHandCursor)
-                b.setToolTip(tip)
-                b.setStyleSheet(
-                    "QToolButton { border: 1px solid #2c3440; border-radius: 12px; background: rgba(14,18,24,180); }"
-                    f"QToolButton:hover {{ border-color: {theme.AQUA}; background: rgba(79,216,255,35); }}"
-                )
-                b.clicked.connect(fn)
-                rl.addWidget(b)
-            self.list.setItemWidget(it, row)
-
-    def _play_item(self, it: QListWidgetItem):
-        tid = it.data(Qt.UserRole)
-        if tid in self.state.tracks:
-            self.state.play_list([tid])
+    def _reordered(self, src: int, dst: int):
+        if self._mode == "queue":
+            self.state.move_queue_item(src, dst)
 
     def _menu(self, pos):
         it = self.list.itemAt(pos)
-        tid = it.data(Qt.UserRole) if it else None
-        if tid in self.state.tracks:
+        data = it.data(Qt.UserRole) if it else None
+        if not data:
+            return
+        tid = data[-1]
+        if not isinstance(tid, int) or tid not in self.state.tracks:
+            return
+        if data[0] == "queue" and data[1] != self.state.pos:
+            idx = data[1]
+            m = QMenu(self)
+            m.addAction(theme.icon("play"), "Play now", lambda: self.state.jump_to_queue(idx))
+            m.addAction(theme.icon("trash", "#ff7a8a"), "Remove from queue", lambda: self.state.remove_from_queue([idx]))
+            m.addSeparator()
+            m.addAction(
+                theme.icon("dj", theme.AQUA),
+                "Track options…",
+                lambda: track_menu(self.state, [tid], self, self.list.viewport().mapToGlobal(pos)),
+            )
+            m.exec(self.list.viewport().mapToGlobal(pos))
+        else:
             track_menu(self.state, [tid], self, self.list.viewport().mapToGlobal(pos))
+
+
+class FlippableCover(QWidget):
+    """Album cover on the front; click to 3D-flip smoothly to reveal the queue / album tracklist."""
+
+    def __init__(self, state: PlayerState):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumSize(200, 200)
+        self._flipped = False
+        self._angle = 0.0
+        self._front_snap: QPixmap | None = None
+        self._back_snap: QPixmap | None = None
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.stack = QStackedWidget()
+        self.front = CoverArt(0.18, tilt=True, clickable=True)
+        self.front.setToolTip("Click cover to flip over and view queue / album tracks")
+        self.back = CoverBackPanel(state)
+        self.stack.addWidget(self.front)
+        self.stack.addWidget(self.back)
+        lay.addWidget(self.stack)
+
+        self.front.clicked.connect(self.flip)
+        self.back.flip_back.connect(self.flip)
+
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(240)
+        self._anim.setEasingCurve(QEasingCurve.InOutCubic)
+        self._anim.valueChanged.connect(self._on_anim)
+        self._anim.finished.connect(self._on_anim_done)
+
+    def set_image(self, img: QImage | None):
+        self.front.set_image(img)
+
+    def set_accent(self, c: QColor):
+        self.front.set_accent(c)
+
+    def flip(self):
+        if self._anim.state() == QVariantAnimation.Running:
+            return
+        self._front_snap = self.front.grab()
+        self._back_snap = self.back.grab()
+        self._flipped = not self._flipped
+        self.stack.hide()
+        self._anim.setStartValue(0.0 if self._flipped else 180.0)
+        self._anim.setEndValue(180.0 if self._flipped else 0.0)
+        self._anim.start()
+
+    def _on_anim(self, val):
+        self._angle = float(val)
+        self.update()
+
+    def _on_anim_done(self):
+        self.stack.setCurrentIndex(1 if self._flipped else 0)
+        self.stack.show()
+        self._front_snap = None
+        self._back_snap = None
+        self.update()
+
+    def paintEvent(self, _):
+        if self._anim.state() != QVariantAnimation.Running:
+            return
+        snap = self._front_snap if self._angle < 90.0 else self._back_snap
+        if snap is None or snap.isNull():
+            return
+        rot = self._angle if self._angle < 90.0 else self._angle - 180.0
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        tr = QTransform()
+        tr.translate(cx, cy)
+        tr.rotate(rot, Qt.YAxis)
+        tr.translate(-cx, -cy)
+        p.setTransform(tr)
+        p.drawPixmap(0, 0, snap)
 
 
 class NowPlayingPage(QWidget):
@@ -667,13 +740,12 @@ class NowPlayingPage(QWidget):
         self.state = state
         self.accent = QColor(theme.AQUA)
         self.ambient: QImage | None = None
-        self._user_pinned_tab: int | None = None
         self._last_specs: AudioSpecs | None = None
         root = self.root = QVBoxLayout(self)
         root.setContentsMargins(46, 28, 46, 20)
         root.setSpacing(18)
 
-        self.cover = CoverArt(0.18)
+        self.cover = FlippableCover(state)
         self.chips = ModeChips()
         self.title = QLabel("Nothing playing")
         self.title.setFont(theme.display_font(24, 1.0))
@@ -694,78 +766,30 @@ class NowPlayingPage(QWidget):
         self.album_btn.setCursor(Qt.PointingHandCursor)
         self.album_btn.clicked.connect(self._jump_album)
 
-        # Recessed Car-Stereo Aqua LCD Telemetry Strip
-        self.lcd = LcdTelemetryStrip(height=28)
+        # Clean plain info text directly against page background (no box, no RG/XF, no DJ SEED ACTIVE)
+        self.info_row_widget = QWidget()
+        irl = QHBoxLayout(self.info_row_widget)
+        irl.setContentsMargins(0, 3, 0, 0)
+        irl.setSpacing(12)
+        self.specs_lbl = QLabel("")
+        self.specs_lbl.setFont(theme.display_font(9, 1.1))
+        self.specs_lbl.setStyleSheet(f"color: {theme.MUTED};")
+        self.dj_match_lbl = QLabel("")
+        self.dj_match_lbl.setFont(theme.display_font(9, 1.1))
+        self.dj_match_lbl.setStyleSheet(f"color: {theme.AQUA};")
+        self.dj_match_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        irl.addWidget(self.specs_lbl)
+        irl.addStretch(1)
+        irl.addWidget(self.dj_match_lbl)
 
         self.vis = Visualizer(lambda: state.position())
         self.vis.setFixedHeight(108)
-        self.vis.set_style(str(state.settings.value("visualizer", "led")))
+        self.vis.set_style(str(state.settings.value("visualizer", "bars")))
         self.vis.style_changed.connect(lambda st: state.settings.setValue("visualizer", st))
         self.beat = BeatMeter(self.vis)
 
-        # Right panel switcher: LYRICS | UP NEXT | SIMILAR
-        self.panel_bar = QWidget()
-        pbl = QHBoxLayout(self.panel_bar)
-        pbl.setContentsMargins(0, 0, 0, 0)
-        pbl.setSpacing(6)
-        self.panel_group = QButtonGroup(self)
-        for idx, title in enumerate(("LYRICS", "UP NEXT", "SIMILAR")):
-            btn = QPushButton(title)
-            btn.setObjectName("SubTab")
-            btn.setCheckable(True)
-            btn.setCursor(Qt.PointingHandCursor)
-            self.panel_group.addButton(btn, idx)
-            pbl.addWidget(btn)
-        self.panel_group.button(0).setChecked(True)
-        self.panel_group.idClicked.connect(self._switch_panel_manual)
-        pbl.addStretch(1)
-
-        # Contextual controls for Lyrics (sync offset) and Up Next (Save / Clear)
-        self.offset_box = QWidget()
-        ol = QHBoxLayout(self.offset_box)
-        ol.setContentsMargins(0, 0, 0, 0)
-        ol.setSpacing(4)
-        self.off_minus = QPushButton("-0.5s")
-        self.off_val = QPushButton("0.0s")
-        self.off_plus = QPushButton("+0.5s")
-        for b in (self.off_minus, self.off_val, self.off_plus):
-            b.setObjectName("MiniChip")
-            b.setCursor(Qt.PointingHandCursor)
-            ol.addWidget(b)
-        self.offset_box.hide()
-        pbl.addWidget(self.offset_box)
-
-        self.queue_ctrl_box = QWidget()
-        ql = QHBoxLayout(self.queue_ctrl_box)
-        ql.setContentsMargins(0, 0, 0, 0)
-        ql.setSpacing(4)
-        self.save_q_btn = QPushButton("SAVE PLAYLIST")
-        self.save_q_btn.setObjectName("MiniChip")
-        self.save_q_btn.setCursor(Qt.PointingHandCursor)
-        self.save_q_btn.clicked.connect(lambda: state.queue and ask_new_playlist(state, self, list(state.queue)))
-        self.clear_q_btn = QPushButton("CLEAR")
-        self.clear_q_btn.setObjectName("MiniChip")
-        self.clear_q_btn.setCursor(Qt.PointingHandCursor)
-        self.clear_q_btn.clicked.connect(state.clear_upcoming)
-        ql.addWidget(self.save_q_btn)
-        ql.addWidget(self.clear_q_btn)
-        self.queue_ctrl_box.hide()
-        pbl.addWidget(self.queue_ctrl_box)
-
         self.lyrics = LyricsView(lambda: state.position())
         self.lyrics.seek_requested.connect(state.seek)
-        self.lyrics.offset_changed.connect(self._on_offset_changed)
-        self.off_minus.clicked.connect(lambda: self.lyrics.nudge_offset(-0.5))
-        self.off_val.clicked.connect(self.lyrics.reset_offset)
-        self.off_plus.clicked.connect(lambda: self.lyrics.nudge_offset(0.5))
-
-        self.up_next = UpNextPanel(state)
-        self.similar = SimilarPanel(state)
-
-        self.right_stack = QStackedWidget()
-        self.right_stack.addWidget(self.lyrics)
-        self.right_stack.addWidget(self.up_next)
-        self.right_stack.addWidget(self.similar)
 
         self.compact: bool | None = None
         self.body: QWidget | None = None
@@ -804,7 +828,7 @@ class NowPlayingPage(QWidget):
         self.vol.setValue(int(round(state.volume * 100)))
         self.vol.valueChanged.connect(lambda v: state.set_volume(v / 100.0))
 
-        self.mini_btn = BlobButton("mini", 34, tip="Car-Stereo Faceplate Mini-Player Mode")
+        self.mini_btn = BlobButton("mini", 34, tip="Popup Mini-Player")
         self.mini_btn.clicked.connect(self.faceplate_requested.emit)
 
         self.transport = Transport(state, big=True, right=(self.mute_btn, self.vol, self.mini_btn))
@@ -827,7 +851,7 @@ class NowPlayingPage(QWidget):
         state.covers.ready.connect(self._cover_ready)
         self._sync_volume(state.volume, state.muted)
         self._apply_accent(None)
-        self._refresh_lcd()
+        self._refresh_info_line()
 
     def _jump_artist(self):
         cur = self.state.current()
@@ -840,22 +864,6 @@ class NowPlayingPage(QWidget):
         alb = self.state.album_of.get(cur) if cur is not None else None
         if alb is not None:
             self.state.navigate_album.emit(alb)
-
-    def _switch_panel_manual(self, idx: int):
-        self._user_pinned_tab = idx
-        self._set_panel(idx)
-
-    def _set_panel(self, idx: int):
-        self.panel_group.button(idx).setChecked(True)
-        self.right_stack.setCurrentIndex(idx)
-        self.offset_box.setVisible(idx == 0 and bool(self.lyrics.timed))
-        self.queue_ctrl_box.setVisible(idx == 1)
-        if idx == 2:
-            self.similar.refresh(self.state.current())
-
-    def _on_offset_changed(self, sec: float):
-        sign = "+" if sec > 0 else ""
-        self.off_val.setText(f"{sign}{sec:.1f}s")
 
     def _on_playback_state(self, st):
         playing = st == QMediaPlayer.PlayingState
@@ -886,8 +894,8 @@ class NowPlayingPage(QWidget):
         info.addSpacing(4 if compact else 6)
         info.addWidget(self.artist_btn)
         info.addWidget(self.album_btn)
-        info.addSpacing(8)
-        info.addWidget(self.lcd)
+        info.addSpacing(6)
+        info.addWidget(self.info_row_widget)
 
         self.title.setFont(theme.display_font(18 if compact else 24, 1.0))
         self.artist_btn.setFont(theme.body_font(16 if compact else 19, QFont.DemiBold))
@@ -898,10 +906,8 @@ class NowPlayingPage(QWidget):
         rest.addWidget(self.vis)
         rest.addSpacing(4)
         rest.addWidget(self.beat)
-        rest.addSpacing(10 if compact else 14)
-        rest.addWidget(self.panel_bar)
-        rest.addSpacing(6)
-        rest.addWidget(self.right_stack, 1)
+        rest.addSpacing(12 if compact else 16)
+        rest.addWidget(self.lyrics, 1)
 
         if compact:
             lay = QVBoxLayout(holder)
@@ -961,46 +967,29 @@ class NowPlayingPage(QWidget):
         self.album_btn.setText("  ·  ".join(str(x) for x in (t.album, t.year) if x))
         self.vis.set_frames(None)
         self.lyrics.set_lyrics([], [])
-        self.offset_box.hide()
         self._last_specs = self.state.specs_cache.get(tid)
         self.chips.modes["SYNCED LYRICS"] = self.chips.modes["LYRICS"] = False
         img = self.state.covers.get(a, 600) if a else None
         self.cover.set_image(img)
         self._apply_accent(img)
         self._modes()
-        self._refresh_lcd()
+        self._refresh_info_line()
 
     def _on_specs(self, tid: int, specs: AudioSpecs):
         if tid == self.state.current():
             self._last_specs = specs
-            self._refresh_lcd()
+            self._refresh_info_line()
 
     def _on_dj_reason(self, _reason: DJPickReason | None):
-        self._refresh_lcd()
+        self._refresh_info_line()
 
-    def _refresh_lcd(self):
+    def _refresh_info_line(self):
         s = self.state
-        left_parts: list[str] = []
-        if self._last_specs is not None:
-            summary = self._last_specs.lcd_summary()
-            if summary:
-                left_parts.append(summary)
-            if s.replaygain_on and self._last_specs.replaygain_db is not None:
-                left_parts.append(f"RG {self._last_specs.replaygain_db:+.1f}")
-        if s.crossfade_sec >= 0.3:
-            xf = f"{s.crossfade_sec:g}"
-            left_parts.append(f"XF {xf}S")
-        left = " · ".join(left_parts) if left_parts else ("AUDIO STANDBY" if s.current() is None else "PLAYING")
-
-        right = ""
-        if s.dj_on:
-            if s.dj_reason is not None:
-                right = s.dj_reason.lcd_summary()
-            else:
-                right = "DJ SEED ACTIVE"
-        elif s.queue:
-            right = f"TRACK {s.pos + 1} / {len(s.queue)}"
-        self.lcd.set_readout(left, right)
+        left = self._last_specs.lcd_summary() if self._last_specs is not None else ""
+        right = s.dj_reason.lcd_summary() if (s.dj_on and s.dj_reason is not None) else ""
+        self.specs_lbl.setText(left)
+        self.dj_match_lbl.setText(right)
+        self.info_row_widget.setVisible(bool(left or right))
 
     def _cover_ready(self, key, size):
         a = self.state.album_of.get(self.state.current())
@@ -1020,6 +1009,7 @@ class NowPlayingPage(QWidget):
             w.accent = c
             w.update()
         self.artist_btn.setStyleSheet(f"color: {c.name()};")
+        self.dj_match_lbl.setStyleSheet(f"color: {c.lighter(120).name()};")
         lo, hi = c.darker(135).name(), c.lighter(125).name()
         self.seek.setStyleSheet(
             "QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: rgba(0,0,0,110);"
@@ -1033,14 +1023,9 @@ class NowPlayingPage(QWidget):
         if tid != self.state.current():
             return
         self.lyrics.set_lyrics(timed, plain)
-        has_any = bool(timed or any(plain))
         self.chips.modes["SYNCED LYRICS"] = bool(timed)
         self.chips.modes["LYRICS"] = bool(not timed and any(plain))
         self.chips.update()
-        self.offset_box.setVisible(self.right_stack.currentIndex() == 0 and bool(timed))
-        # Smart auto-fallback if user hasn't pinned a panel
-        if self._user_pinned_tab is None:
-            self._set_panel(0 if has_any else 1)
 
     def _modes(self):
         s = self.state
@@ -1050,12 +1035,25 @@ class NowPlayingPage(QWidget):
             "REPEAT": s.repeat_mode != "off",
             "LIBRARY": s.mode == "all",
         })
-        if s.dj_on and s.seed in s.tracks:
-            self.chips.info = f"SEED  {s.tracks[s.seed].title}"
+        if s.dj_on:
+            self.chips.info = ""
         else:
             self.chips.info = f"{s.pos + 1} / {len(s.queue)}" if s.queue else ""
         self.chips.update()
-        self._refresh_lcd()
+        self._refresh_info_line()
+
+    def refresh_fonts(self):
+        compact = bool(self.compact)
+        self.title.setFont(theme.display_font(18 if compact else 24, 1.0))
+        self.artist_btn.setFont(theme.body_font(16 if compact else 19, QFont.DemiBold))
+        self.album_btn.setFont(theme.body_font(14))
+        self.specs_lbl.setFont(theme.display_font(9, 1.1))
+        self.dj_match_lbl.setFont(theme.display_font(9, 1.1))
+        for t in (self.pos, self.dur):
+            t.setFont(theme.display_font(10, 1.0))
+        self.chips.update()
+        self.lyrics.update()
+        self.vis.update()
 
     def paintEvent(self, _):
         p = QPainter(self)

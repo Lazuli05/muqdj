@@ -132,10 +132,10 @@ class DJ:
         albums_map = albums or {}
         self.album = np.array([(albums_map.get(int(t), "") or "").strip().lower() for t in index.ids], dtype=object)
 
-        self.first = np.zeros_like(index.vectors)
+        self.first = np.zeros_like(index.sim_vectors)
         self.has_first = np.zeros(n, bool)
-        if len(index.first):
-            self.first[index.first_rows] = index.first
+        if len(index.sim_first):
+            self.first[index.first_rows] = index.sim_first
             self.has_first[index.first_rows] = True
 
         self.recent_artists: deque[frozenset[str]] = deque(maxlen=6)
@@ -166,7 +166,7 @@ class DJ:
             alb = self.album[r]
             if alb:
                 self.recent_albums.append(alb)
-            vec = self.index.vectors[r]
+            vec = self.index.sim_vectors[r]
             if self._momentum is None:
                 self._momentum = vec.copy()
             else:
@@ -177,7 +177,7 @@ class DJ:
     def note_skipped(self, track_id: int):
         """Record an early skip so subsequent picks steer slightly away from that vibe."""
         if track_id in self.index.row:
-            self._skipped_vecs.append(self.index.vectors[self.index.row[track_id]].copy())
+            self._skipped_vecs.append(self.index.sim_vectors[self.index.row[track_id]].copy())
 
     def random_track(self, pool: set[int] | None = None) -> int | None:
         if not len(self.index.ids):
@@ -191,7 +191,7 @@ class DJ:
 
     def _score_components(self, current: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]:
         ix = self.index
-        v = ix.vectors
+        v = ix.sim_vectors
         cur_row = ix.row[current]
         cur_vec = v[cur_row]
 
@@ -205,7 +205,7 @@ class DJ:
 
         used_blend = current in ix.last_row and bool(self.has_first.any())
         if used_blend:
-            blend = np.where(self.has_first, self.first @ ix.last[ix.last_row[current]], vibe)
+            blend = np.where(self.has_first, self.first @ ix.sim_last[ix.last_row[current]], vibe)
         else:
             blend = vibe
 

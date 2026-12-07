@@ -577,6 +577,7 @@ class Visualizer(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         if self.style == "led":
             self._paint_led(p, r)
@@ -666,8 +667,6 @@ class Visualizer(QWidget):
             rg.setColorAt(1, shade(self.accent, 0))
             p.setBrush(rg)
             p.drawRoundedRect(QRectF(x, base + 2, w, rh), w * 0.35, w * 0.35)
-        p.setPen(QPen(shade(self.accent, 60), 1))
-        p.drawLine(QPointF(r.left(), base + 1), QPointF(r.right(), base + 1))
 
 
 class _GlowLayer(QWidget):
@@ -1131,20 +1130,35 @@ def placeholder_cover(key: str, size: int, title: str) -> QImage:
 class CoverArt(QWidget):
     """Cover with rounded corners, glossy sheen, mirror reflection, 3D tilt, and accent radial glow."""
 
-    def __init__(self, reflection: float = 0.22, tilt: bool = True):
+    clicked = Signal()
+
+    def __init__(self, reflection: float = 0.22, tilt: bool = True, clickable: bool = False):
         super().__init__()
         self.image: QImage | None = None
         self.accent = QColor(theme.AQUA)
         self.reflection = reflection
         self._cache: tuple | None = None
         self.tilt_on = tilt
+        self.clickable = clickable
         self.tilt = [0.0, 0.0, 0.0]
         self.target = [0.0, 0.0, 0.0]
-        self.setMouseTracking(tilt)
+        self.setMouseTracking(tilt or clickable)
+        if clickable:
+            self.setCursor(Qt.PointingHandCursor)
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._ease)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(160, 160)
+
+    def mouseReleaseEvent(self, e):
+        if self.clickable and e.button() == Qt.LeftButton:
+            side = self._side()
+            x = (self.width() - side) / 2
+            if QRectF(x, 0, side, side).contains(e.position()):
+                self.clicked.emit()
+                e.accept()
+                return
+        super().mouseReleaseEvent(e)
 
     def set_image(self, img: QImage | None):
         self.image = img

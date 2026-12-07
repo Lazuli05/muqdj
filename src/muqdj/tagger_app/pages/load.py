@@ -1,12 +1,25 @@
-"""LOAD: drop folders, pick what the tagger may change."""
+"""LOAD: drop folders and configure clear, logically grouped tagger rules."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...player_app import theme
 from ...player_app.widgets import label
@@ -23,30 +36,34 @@ class DropZone(QFrame):
         super().__init__()
         self.setObjectName("Drop")
         self.setAcceptDrops(True)
-        self.setMinimumHeight(210)
+        self.setMinimumHeight(216)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 18, 24, 18)
         lay.setAlignment(Qt.AlignCenter)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
         ic = label()
-        ic.setPixmap(theme.icon_pixmap("folder", theme.AQUA, 54))
+        ic.setPixmap(theme.icon_pixmap("folder", theme.AQUA, 48))
         ic.setAlignment(Qt.AlignCenter)
         lay.addWidget(ic)
         big = label("DROP MUSIC FOLDERS HERE", "Big")
         big.setAlignment(Qt.AlignCenter)
         lay.addWidget(big)
-        sub = label(f"{tags.format_list()} — nothing is written until you review and press Apply", "Sub", wrap=True)
+        sub = label(
+            f"Supports {tags.format_list()}. Scanning is read-only — nothing changes on disk until you review and press Apply.",
+            "Sub",
+            wrap=True,
+        )
         sub.setAlignment(Qt.AlignCenter)
         lay.addWidget(sub)
         row = QHBoxLayout()
         row.setAlignment(Qt.AlignCenter)
         row.setSpacing(12)
-        self.add_folder = Blob("folder", 40, "ADD FOLDER")
-        self.add_files = Blob("files", 40, "ADD FILES")
-        row.addWidget(self.add_folder)
-        row.addWidget(self.add_files)
-        self.add_library = Blob("albums", 40, "SCAN MY LIBRARY")
-        row.addWidget(self.add_library)
-        lay.addSpacing(6)
+        self.add_folder = Blob("folder", 38, "ADD FOLDER")
+        self.add_files = Blob("files", 38, "ADD FILES")
+        self.add_library = Blob("albums", 38, "SCAN MY LIBRARY")
+        for b in (self.add_folder, self.add_files, self.add_library):
+            row.addWidget(b)
+        lay.addSpacing(4)
         lay.addLayout(row)
         self.library_note = label("", "Sub", wrap=True)
         self.library_note.setAlignment(Qt.AlignCenter)
@@ -60,9 +77,9 @@ class DropZone(QFrame):
         self.roots = library_roots()
         self.add_library.setEnabled(bool(self.roots))
         self.library_note.setText(
-            "Your library: " + "  ·  ".join(str(r) for r in self.roots)
+            "Library folders: " + "  ·  ".join(str(r) for r in self.roots)
             if self.roots
-            else "No library found yet. Encode one in the encoder, or add a folder."
+            else "No encoded library found yet — add a folder or individual songs above."
         )
 
     def _library(self):
@@ -113,13 +130,14 @@ class FormatRow(QWidget):
             "Tokens: ## (01)  # (1)  Song  Artist  AlbumArtist  Album  Year  Disc, "
             "or {track:02d} {title} {artist} {album} {year}"
         )
-        self.presets = Blob("tune", 34, "PRESETS")
+        self.presets = Blob("tune", 32, "PRESETS")
         self.menu = QMenu(self.presets)
         for p in presets:
             self.menu.addAction(p, lambda p=p: self.edit.setText(p))
         self.presets.clicked.connect(lambda: self.menu.exec(self.presets.mapToGlobal(self.presets.rect().bottomLeft())))
-        self.preview = label("", "Lcd")
-        self.preview.setMinimumWidth(260)
+        self.preview = QLabel("")
+        self.preview.setStyleSheet(f"color: {theme.AQUA}; font-size: 12px; padding: 0 6px;")
+        self.preview.setMinimumWidth(240)
         self.sample = sample
         lay.addWidget(self.edit, 1)
         lay.addWidget(self.presets)
@@ -127,8 +145,28 @@ class FormatRow(QWidget):
         self.edit.textChanged.connect(self._update)
 
     def _update(self):
-        self.preview.setText(self.sample(self.edit.text()))
+        self.preview.setText("Preview: " + self.sample(self.edit.text()))
         self.changed.emit()
+
+
+def _option_block(widget: QWidget, explanation: str, indent: int = 0) -> QWidget:
+    wrap = QWidget()
+    vl = QVBoxLayout(wrap)
+    vl.setContentsMargins(indent, 0, 0, 0)
+    vl.setSpacing(2)
+    vl.addWidget(widget)
+    desc = QLabel(explanation)
+    desc.setWordWrap(True)
+    desc.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; padding-left: 24px;")
+    vl.addWidget(desc)
+    return wrap
+
+
+def _section_divider() -> QFrame:
+    sep = QFrame()
+    sep.setFixedHeight(1)
+    sep.setStyleSheet(f"background: {theme.EDGE};")
+    return sep
 
 
 class LoadPage(QWidget):
@@ -138,67 +176,211 @@ class LoadPage(QWidget):
     def __init__(self, settings):
         super().__init__()
         self.settings = settings
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(30, 22, 30, 20)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(scroll)
+
+        inner = QWidget()
+        scroll.setWidget(inner)
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(30, 22, 30, 24)
         lay.setSpacing(14)
+
         lay.addWidget(label("Tag your music", "Title"))
         lay.addWidget(
             label(
-                "Finds albums on MusicBrainz and iTunes, adds cover art and synced lyrics, "
-                "and tidies file names. Every change is previewed first, and every apply can be undone.",
+                "Step 1: Choose what the tagger is allowed to change below.  "
+                "Step 2: Drop folders or click Scan.  "
+                "Step 3: Review every edit — full backups are saved automatically before Apply so you can always Undo.",
                 "Sub",
                 wrap=True,
             )
         )
+
         self.drop = DropZone()
         self.drop.dropped.connect(self.paths.emit)
-        lay.addWidget(self.drop, 1)
+        lay.addWidget(self.drop)
 
+        # Logically grouped rules card
         box = glass()
-        g = QGridLayout(box)
-        g.setContentsMargins(22, 16, 22, 18)
-        g.setHorizontalSpacing(26)
-        g.setVerticalSpacing(10)
-        g.addWidget(label("WHAT MAY CHANGE", "Section"), 0, 0, 1, 2)
-        self.fill_only = QCheckBox("Only fill empty tags (leave existing tags alone)")
-        self.replace_cover = QCheckBox("Replace cover art that is already embedded")
-        self.lyrics = QCheckBox("Fetch synced lyrics (.lrc) from LRCLIB")
-        self.embed_lyrics = QCheckBox("Also embed the lyrics in the file's tags")
-        self.plain_lyrics = QCheckBox("Fall back to plain lyrics when synced lyrics aren't available")
-        self.rename_files = QCheckBox("Rename files (and their .lrc)")
-        self.rename_folder = QCheckBox("Rename album folders")
-        for r, c, w in (
-            (1, 0, self.fill_only),
-            (1, 1, self.replace_cover),
-            (2, 0, self.lyrics),
-            (2, 1, self.embed_lyrics),
-            (3, 0, self.plain_lyrics),
-            (4, 0, self.rename_files),
-            (4, 1, self.rename_folder),
-        ):
-            g.addWidget(w, r, c)
-            w.toggled.connect(self._changed)
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(22, 18, 22, 20)
+        bl.setSpacing(14)
+
+        head = QHBoxLayout()
+        head.addWidget(label("TAGGING RULES", "Section"))
+        head.addSpacing(10)
+        self.safety_badge = QLabel("SAFE · NON-DESTRUCTIVE")
+        self.safety_badge.setStyleSheet(
+            "color: #5ef2b6; background: rgba(94,242,182,22); border: 1px solid rgba(94,242,182,90);"
+            "border-radius: 9px; padding: 2px 10px; font-size: 10px; font-weight: 600;"
+        )
+        head.addWidget(self.safety_badge)
+        head.addStretch(1)
+        reset_btn = QPushButton("RESET TO SAFE DEFAULTS")
+        reset_btn.setObjectName("MiniChip")
+        reset_btn.setCursor(Qt.PointingHandCursor)
+        reset_btn.clicked.connect(self._reset_defaults)
+        head.addWidget(reset_btn)
+        bl.addLayout(head)
+
+        # --- 1. METADATA TAGS ---
+        bl.addWidget(label("1 · METADATA TAGS (TITLE, ARTIST, ALBUM, YEAR, TRACK #, GENRE)", "Section"))
+        self.tag_group = QButtonGroup(self)
+        self.fill_only = QRadioButton("Fill empty tags only  —  Default · Non-destructive")
+        self.overwrite_tags = QRadioButton("Overwrite existing tags with matched values")
+        self.tag_group.addButton(self.fill_only, 0)
+        self.tag_group.addButton(self.overwrite_tags, 1)
+        bl.addWidget(
+            _option_block(
+                self.fill_only,
+                "Leaves all tags you already have completely untouched. Only fills in blank fields from MusicBrainz / iTunes.",
+            )
+        )
+        bl.addWidget(
+            _option_block(
+                self.overwrite_tags,
+                "Replaces existing tags whenever MusicBrainz / iTunes disagrees. Overwrites are highlighted in amber on Review so you can uncheck any field.",
+            )
+        )
+
+        bl.addWidget(_section_divider())
+
+        # --- 2. COVER ART ---
+        bl.addWidget(label("2 · COVER ART", "Section"))
+        self.cover_group = QButtonGroup(self)
+        self.cover_missing_only = QRadioButton("Add cover art only when missing  —  Default · Non-destructive")
+        self.replace_cover = QRadioButton("Replace already-embedded cover art")
+        self.cover_group.addButton(self.cover_missing_only, 0)
+        self.cover_group.addButton(self.replace_cover, 1)
+        bl.addWidget(
+            _option_block(
+                self.cover_missing_only,
+                "Downloads front cover art only for tracks that do not already have embedded front artwork.",
+            )
+        )
+        bl.addWidget(
+            _option_block(
+                self.replace_cover,
+                "Replaces existing embedded front cover art with the matched release's Cover Art Archive / iTunes artwork.",
+            )
+        )
+
+        bl.addWidget(_section_divider())
+
+        # --- 3. LYRICS ---
+        bl.addWidget(label("3 · LYRICS", "Section"))
+        self.lyrics = QCheckBox("Fetch synced lyrics (.lrc) from LRCLIB  —  Default")
+        self.embed_lyrics = QCheckBox("Also embed fetched lyrics into the audio file's tags  —  Default")
+        self.plain_lyrics = QCheckBox("Fall back to plain unsynced lyrics when synced lyrics aren't available  —  Off by default")
+        bl.addWidget(
+            _option_block(
+                self.lyrics,
+                "Saves a timestamped .lrc file next to songs that don't already have synced lyrics. Existing .lrc files are never overwritten.",
+            )
+        )
+        bl.addWidget(
+            _option_block(
+                self.embed_lyrics,
+                "Copies the fetched lyrics inside the audio file itself so other music players can show them without the .lrc sidecar.",
+                indent=24,
+            )
+        )
+        bl.addWidget(
+            _option_block(
+                self.plain_lyrics,
+                "If LRCLIB has no timed lyrics for a song, save plain unsynced text lyrics instead of skipping.",
+                indent=24,
+            )
+        )
+
+        bl.addWidget(_section_divider())
+
+        # --- 4. RENAMING ---
+        bl.addWidget(label("4 · FILE & FOLDER RENAMING  (OPTIONAL · OFF BY DEFAULT)", "Section"))
+        self.rename_files = QCheckBox("Rename audio files (and matching .lrc sidecars)")
+        bl.addWidget(
+            _option_block(
+                self.rename_files,
+                "Off by default. Renames files on disk to match the pattern below. Fully reversible via the Undo tab.",
+            )
+        )
         self.file_fmt = FormatRow(names.FILE_PRESETS, lambda t: names.render(t, names.SAMPLE) + ".flac")
+        file_fmt_wrap = QWidget()
+        fwl = QVBoxLayout(file_fmt_wrap)
+        fwl.setContentsMargins(24, 2, 0, 4)
+        fwl.addWidget(self.file_fmt)
+        bl.addWidget(file_fmt_wrap)
+
+        self.rename_folder = QCheckBox("Rename single-album folders")
+        bl.addWidget(
+            _option_block(
+                self.rename_folder,
+                "Off by default. Only renames folders where all songs belong to one album; loose or mixed folders are never renamed.",
+            )
+        )
         self.folder_fmt = FormatRow(
             names.FOLDER_PRESETS,
             lambda t: names.folder_name(t, "M83", "Hurry Up, We're Dreaming", "2011") + "\\",
         )
-        g.addWidget(label("FILE NAME", "Section"), 5, 0, 1, 2)
-        g.addWidget(self.file_fmt, 6, 0, 1, 2)
-        g.addWidget(label("FOLDER NAME", "Section"), 7, 0, 1, 2)
-        g.addWidget(self.folder_fmt, 8, 0, 1, 2)
+        folder_fmt_wrap = QWidget()
+        fol = QVBoxLayout(folder_fmt_wrap)
+        fol.setContentsMargins(24, 2, 0, 0)
+        fol.addWidget(self.folder_fmt)
+        bl.addWidget(folder_fmt_wrap)
+
+        for w in (
+            self.fill_only,
+            self.overwrite_tags,
+            self.cover_missing_only,
+            self.replace_cover,
+            self.lyrics,
+            self.embed_lyrics,
+            self.plain_lyrics,
+            self.rename_files,
+            self.rename_folder,
+        ):
+            w.toggled.connect(self._changed)
         self.file_fmt.changed.connect(self._changed)
         self.folder_fmt.changed.connect(self._changed)
+
         lay.addWidget(box)
+        lay.addStretch(1)
         self.load()
+
+    def _reset_defaults(self):
+        o = Options()
+        self._loading = True
+        self.fill_only.setChecked(o.fill_only)
+        self.overwrite_tags.setChecked(not o.fill_only)
+        self.cover_missing_only.setChecked(not o.replace_cover)
+        self.replace_cover.setChecked(o.replace_cover)
+        self.lyrics.setChecked(o.lyrics)
+        self.embed_lyrics.setChecked(o.embed_lyrics)
+        self.plain_lyrics.setChecked(o.plain_lyrics)
+        self.rename_files.setChecked(o.rename_files)
+        self.rename_folder.setChecked(o.rename_folder)
+        self.file_fmt.edit.setText(o.file_format)
+        self.folder_fmt.edit.setText(o.folder_format)
+        self._loading = False
+        self._changed()
 
     def load(self):
         self._loading = True
         o = Options()
         s = self.settings
         b = lambda k, d: str(s.value(k, d)).lower() in ("true", "1")
-        self.fill_only.setChecked(b("fill_only", o.fill_only))
-        self.replace_cover.setChecked(b("replace_cover", o.replace_cover))
+        fill = b("fill_only", o.fill_only)
+        rep_cov = b("replace_cover", o.replace_cover)
+        self.fill_only.setChecked(fill)
+        self.overwrite_tags.setChecked(not fill)
+        self.cover_missing_only.setChecked(not rep_cov)
+        self.replace_cover.setChecked(rep_cov)
         self.lyrics.setChecked(b("lyrics", o.lyrics))
         self.embed_lyrics.setChecked(b("embed_lyrics", o.embed_lyrics))
         self.plain_lyrics.setChecked(b("plain_lyrics", o.plain_lyrics))
@@ -229,7 +411,29 @@ class LoadPage(QWidget):
         self.plain_lyrics.setEnabled(self.lyrics.isChecked())
         self.file_fmt.setEnabled(self.rename_files.isChecked())
         self.folder_fmt.setEnabled(self.rename_folder.isChecked())
+
         o = self.options()
+        destructive = (not o.fill_only) or o.replace_cover or o.rename_files or o.rename_folder
+        if destructive:
+            reasons = []
+            if not o.fill_only:
+                reasons.append("overwrites tags")
+            if o.replace_cover:
+                reasons.append("replaces covers")
+            if o.rename_files or o.rename_folder:
+                reasons.append("renames paths")
+            self.safety_badge.setText("MODIFIES EXISTING: " + ", ".join(reasons).upper())
+            self.safety_badge.setStyleSheet(
+                "color: #f5b754; background: rgba(245,183,84,24); border: 1px solid rgba(245,183,84,110);"
+                "border-radius: 9px; padding: 2px 10px; font-size: 10px; font-weight: 600;"
+            )
+        else:
+            self.safety_badge.setText("SAFE · NON-DESTRUCTIVE (ONLY ADDS MISSING DATA)")
+            self.safety_badge.setStyleSheet(
+                "color: #5ef2b6; background: rgba(94,242,182,22); border: 1px solid rgba(94,242,182,90);"
+                "border-radius: 9px; padding: 2px 10px; font-size: 10px; font-weight: 600;"
+            )
+
         for k, v in vars(o).items():
             self.settings.setValue(k, v)
         self.options_changed.emit()

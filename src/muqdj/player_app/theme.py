@@ -34,6 +34,36 @@ BODY = "Exo 2"
 FONT_DIR = Path(__file__).parent / "fonts"
 _fonts_loaded = False
 
+FONT_PRESETS: dict[str, tuple[str, str, str]] = {
+    "hybrid": ("Crisp Hybrid (Segoe UI + Michroma)", "Segoe UI", "Michroma"),
+    "classic": ("Classic Y2K (Exo 2 + Michroma)", "Exo 2", "Michroma"),
+    "native": ("Ultra-Crisp Native (Segoe UI)", "Segoe UI", "Segoe UI Semibold"),
+    "geometric": ("Geometric (Bahnschrift)", "Bahnschrift", "Bahnschrift"),
+    "technical": ("Technical (Cascadia + Michroma)", "Cascadia Code", "Michroma"),
+}
+_ACTIVE_PRESET = "hybrid"
+
+
+def _apply_crisp_aa(f: QFont) -> QFont:
+    f.setStyleStrategy(QFont.StyleStrategy.PreferAntialias | QFont.StyleStrategy.PreferQuality)
+    f.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
+    return f
+
+
+def current_font_preset() -> str:
+    return _ACTIVE_PRESET
+
+
+def set_font_preset(preset_id: str) -> str:
+    """Switch active UI & display fonts globally with crisp anti-aliasing."""
+    global DISPLAY, BODY, _ACTIVE_PRESET
+    key = preset_id if preset_id in FONT_PRESETS else "hybrid"
+    _ACTIVE_PRESET = key
+    _, body_name, display_name = FONT_PRESETS[key]
+    BODY = body_name
+    DISPLAY = display_name
+    return key
+
 
 def load_fonts():
     global _fonts_loaded
@@ -47,11 +77,11 @@ def load_fonts():
 def display_font(px: int, spacing: float = 1.0) -> QFont:
     load_fonts()
     f = QFont()
-    f.setFamilies([DISPLAY, "Eurostile", "Bahnschrift", "sans-serif"])
+    f.setFamilies([DISPLAY, "Segoe UI Semibold", "Bahnschrift", "sans-serif"])
     f.setPixelSize(px)
     f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
     f.setCapitalization(QFont.AllUppercase)
-    return f
+    return _apply_crisp_aa(f)
 
 
 def lcd_font(px: int, bold: bool = True) -> QFont:
@@ -64,7 +94,7 @@ def body_font(px: int, weight=QFont.Normal) -> QFont:
     f.setFamilies([BODY, "Segoe UI", "Noto Sans", "sans-serif"])
     f.setPixelSize(px)
     f.setWeight(weight)
-    return f
+    return _apply_crisp_aa(f)
 
 
 def ui_font() -> QFont:
@@ -72,7 +102,16 @@ def ui_font() -> QFont:
     f = QFont()
     f.setFamilies([BODY, "Segoe UI", "Noto Sans", "sans-serif"])
     f.setPointSizeF(10)
-    return f
+    return _apply_crisp_aa(f)
+
+
+def build_stylesheet() -> str:
+    """Return STYLESHEET bound to the currently selected display and body font families."""
+    return (
+        STYLESHEET
+        .replace('font-family: "Michroma";', f'font-family: "{DISPLAY}", "Segoe UI Semibold", sans-serif;')
+        .replace('font-family: "Exo 2";', f'font-family: "{BODY}", "Segoe UI", sans-serif;')
+    )
 
 
 class Y2KStyle(QProxyStyle):

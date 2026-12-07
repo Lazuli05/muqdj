@@ -285,7 +285,8 @@ class LibraryPage(QWidget):
         names, labels = db.labels("genre")
         if not names or labels is None or not len(labels):
             return {}, {}
-        picks = assign(idx.vectors, labels)
+        tag_genres = [self.state.tracks[int(t)].genre if int(t) in self.state.tracks else "" for t in idx.ids]
+        picks = assign(idx.vectors, labels, label_names=names, tag_genres=tag_genres)
         as_list = {int(t): [names[g] for g in gs] for t, gs in zip(idx.ids, picks)}
         as_str = {tid: ", ".join(gs) for tid, gs in as_list.items()}
         return as_str, as_list

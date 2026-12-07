@@ -32,10 +32,10 @@ LED_ON = (f"background: qradialgradient(cx:0.4, cy:0.35, radius:0.7, fx:0.4, fy:
           f"{theme.AQUA}, stop:1 {theme.AQUA_DEEP}); border: 1px solid #8fe9ff; border-radius: 8px;")
 
 EXTRA = f"""
-QCheckBox {{ spacing: 10px; color: {theme.TEXT}; }}
-QCheckBox:disabled {{ color: #7c899a; }}
-QCheckBox::indicator {{ width: 15px; height: 15px; {LED} }}
-QCheckBox::indicator:checked {{ {LED_ON} }}
+QCheckBox, QRadioButton {{ spacing: 10px; color: {theme.TEXT}; font-weight: 600; }}
+QCheckBox:disabled, QRadioButton:disabled {{ color: #7c899a; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; {LED} }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ {LED_ON} }}
 QTableView::indicator {{ width: 13px; height: 13px; {LED} border-radius: 7px; }}
 QTableView::indicator:checked {{ {LED_ON} border-radius: 7px; }}
 QProgressBar {{ background: #05070a; border: 1px solid #2a323d; border-radius: 6px; height: 10px; color: transparent; }}

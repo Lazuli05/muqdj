@@ -253,6 +253,7 @@ class MapCanvas(QWidget):
         self.zones: dict[str, dict] = {}
         self.colours: dict[str, QColor] = {}
         self.show_zones = False
+        self.show_trail = False
         self.focus: str | None = None
         self.hover = -1
         self.sel = -1
@@ -587,7 +588,8 @@ class MapCanvas(QWidget):
         r = self._dot_radius()
 
         # 1. Live DJ Session Trail (aqua -> violet glowing path)
-        if len(self.state.dj_history) >= 2:
+        # 1. Toggleable Listening History Trail (only tracks genuinely listened to; no skipped seeds)
+        if self.show_trail and len(self.state.dj_history) >= 2:
             trail_pts = [self.to_screen(float(self.xy[self.row[t], 0]), float(self.xy[self.row[t], 1]))
                          for t in self.state.dj_history if t in self.row]
             if len(trail_pts) >= 2:
@@ -1024,26 +1026,25 @@ class MapPage(QWidget):
         zoom_in = BlobButton("plus", 34, tip="Zoom in")
         zoom_out = BlobButton("minus", 34, tip="Zoom out")
         center_btn = BlobButton("locate", 34, "PLAYING", tip="Center map on currently playing track")
+        self.trail_toggle = BlobButton("queue", 34, "TRAIL", checkable=True, tip="Show listening history trail across the map")
         self.toggle = BlobButton("sparkle", 34, "ZONES", checkable=True, tip="Outline each genre's territory")
         reset = BlobButton("map", 34, "RESET", tip="Reset zoom & pan")
-        for b in (zoom_out, zoom_in, center_btn, self.toggle, reset):
+        for b in (zoom_out, zoom_in, center_btn, self.trail_toggle, self.toggle, reset):
             top.addWidget(b)
         lay.addLayout(top)
 
         body = QHBoxLayout()
         body.setSpacing(16)
         self.canvas = MapCanvas(state)
+        saved_trail = str(state.settings.value("map_trail", "false")).lower() in ("true", "1")
+        self.canvas.show_trail = saved_trail
+        self.trail_toggle.setChecked(saved_trail)
         self.frame = QWidget()
         self.frame.setObjectName("Glass")
         fl = QVBoxLayout(self.frame)
         fl.setContentsMargins(2, 2, 2, 2)
         fl.addWidget(self.canvas)
         body.addWidget(self.frame, 1)
-
-        # Floating Glass Inspector Card over the canvas
-        self.inspector = TrackInspectorCard(state, self.canvas)
-        self.inspector.neighbors_toggled.connect(self.canvas.set_show_neighbors)
-        self.inspector.closed.connect(self._inspector_closed)
 
         side = QVBoxLayout()
         side.setSpacing(6)
@@ -1054,8 +1055,6 @@ class MapPage(QWidget):
         self.canvas.focus_changed.connect(self.legend.show_focus)
         self.canvas.play_genre.connect(self._play_genre)
         self.legend.play_genre.connect(self._play_genre)
-        self.canvas.selected.connect(self._on_track_selected)
-        self.canvas.cleared_selection.connect(self._on_selection_cleared)
         side.addWidget(self.legend, 1)
         body.addLayout(side)
         lay.addLayout(body, 1)
@@ -1063,6 +1062,7 @@ class MapPage(QWidget):
         zoom_in.clicked.connect(lambda: self.canvas.zoom_by(1.4))
         zoom_out.clicked.connect(lambda: self.canvas.zoom_by(1 / 1.4))
         center_btn.clicked.connect(self._center_playing)
+        self.trail_toggle.toggled.connect(self._toggle_trail)
         self.toggle.toggled.connect(self._toggle)
         reset.clicked.connect(self._reset)
 
@@ -1071,26 +1071,9 @@ class MapPage(QWidget):
         state.playlists_changed.connect(self._zones_changed)
         state.track_changed.connect(lambda _: self.canvas.update())
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._place_inspector()
-
-    def _place_inspector(self):
-        if self.inspector.isVisible():
-            self.inspector.adjustSize()
-            self.inspector.move(16, max(16, self.canvas.height() - self.inspector.height() - 16))
-
-    def _on_track_selected(self, tid: int):
-        self.inspector.show_track(tid)
-        self._place_inspector()
-
-    def _on_selection_cleared(self):
-        self.inspector.nb_btn.setChecked(False)
-        self.inspector.hide()
-
-    def _inspector_closed(self):
-        self.canvas.sel = -1
-        self.canvas.set_show_neighbors(False)
+    def _toggle_trail(self, on: bool):
+        self.canvas.show_trail = on
+        self.state.settings.setValue("map_trail", on)
         self.canvas.update()
 
     def focus_track(self, tid: int):
@@ -1098,7 +1081,6 @@ class MapPage(QWidget):
             self._rebuild()
         if tid in self.canvas.row:
             self.canvas.center_on_track(tid, select=True)
-            self._place_inspector()
         else:
             self.state.toast.emit("That track isn't encoded yet, so it's not on the map")
 
@@ -1106,7 +1088,6 @@ class MapPage(QWidget):
         cur = self.state.current()
         if cur is not None and cur in self.canvas.row:
             self.canvas.center_on_track(cur, select=True)
-            self._place_inspector()
         else:
             self.state.toast.emit("No encoded track currently playing")
 
@@ -1131,7 +1112,6 @@ class MapPage(QWidget):
         row_idx = self._search_matches[self._search_idx % len(self._search_matches)]
         self._search_idx += 1
         self.canvas.center_on_track(int(self.canvas.ids[row_idx]), select=True)
-        self._place_inspector()
 
     def _play_genre(self, name: str):
         z = self.canvas.zones.get(name)
@@ -1164,7 +1144,6 @@ class MapPage(QWidget):
         super().showEvent(e)
         if self.dirty:
             self._rebuild()
-        self._place_inspector()
 
     def _rebuild(self):
         self.dirty = False

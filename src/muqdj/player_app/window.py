@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPlainTextEdit,
                                QPushButton, QSlider, QSpinBox, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
@@ -23,7 +23,7 @@ from .pages.playlists import PlaylistsPage
 from .state import PlayerState
 from .taskbar import ThumbBar
 from .tracks import fmt_time
-from .widgets import BlobButton, LcdTelemetryStrip, SeekBar, label, placeholder_cover
+from .widgets import BlobButton, LcdTelemetryStrip, SeekBar, accent_of, label, placeholder_cover
 
 _TEXT_INPUT_TYPES = (QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox)
 
@@ -301,7 +301,7 @@ class MiniLedMeter(QWidget):
 
 
 class FaceplateMiniWindow(QWidget):
-    """Toggleable always-on-top 2000s car-stereo brushed-chrome head-unit (~480x118px)."""
+    """Sleek always-on-top frosted-glass popup mini-player (no fake LCD)."""
 
     restore_requested = Signal()
 
@@ -309,42 +309,88 @@ class FaceplateMiniWindow(QWidget):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.state = state
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setFixedSize(486, 122)
+        self.setFixedSize(446, 118)
         self._drag_offset: QPoint | None = None
+        self._accent = QColor(theme.AQUA)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
-        plate = QFrame()
-        plate.setObjectName("MiniFaceplate")
-        outer.addWidget(plate)
+        self.plate = QFrame()
+        self.plate.setObjectName("MiniFaceplate")
+        outer.addWidget(self.plate)
 
-        lay = QVBoxLayout(plate)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(8)
+        root = QHBoxLayout(self.plate)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(12)
 
-        # Top faceplate row: Recessed Aqua LCD + Mini LED meter
+        # Left: Rounded album art thumbnail
+        self.thumb = QLabel()
+        self.thumb.setFixedSize(82, 82)
+        self.thumb.setCursor(Qt.PointingHandCursor)
+        self.thumb.setToolTip("Double-click to restore full window")
+        root.addWidget(self.thumb, 0, Qt.AlignVCenter)
+
+        # Right column: Track title/artist + slim seekbar + clean chrome transport
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(5)
+
         top = QHBoxLayout()
-        top.setSpacing(8)
-        self.lcd = LcdTelemetryStrip(height=34, marquee=True)
-        self.meter = MiniLedMeter(state)
-        top.addWidget(self.lcd, 1)
-        top.addWidget(self.meter)
-        lay.addLayout(top)
+        top.setSpacing(6)
+        meta = QVBoxLayout()
+        meta.setSpacing(0)
+        self.title_lbl = QLabel("Nothing playing")
+        self.title_lbl.setFont(theme.body_font(13, QFont.DemiBold))
+        self.title_lbl.setStyleSheet(f"color: {theme.TEXT};")
+        self.artist_lbl = QLabel("Press DJ or play a song")
+        self.artist_lbl.setFont(theme.body_font(11))
+        self.artist_lbl.setStyleSheet(f"color: {theme.MUTED};")
+        meta.addWidget(self.title_lbl)
+        meta.addWidget(self.artist_lbl)
+        top.addLayout(meta, 1)
 
-        # Bottom chrome control row
+        self.restore_btn = QToolButton()
+        self.restore_btn.setIcon(theme.icon("expand", theme.MUTED, theme.TEXT, 14))
+        self.restore_btn.setIconSize(QSize(14, 14))
+        self.restore_btn.setFixedSize(26, 26)
+        self.restore_btn.setCursor(Qt.PointingHandCursor)
+        self.restore_btn.setToolTip("Restore full player window")
+        self.restore_btn.setStyleSheet(
+            "QToolButton { border: 1px solid rgba(255,255,255,22); border-radius: 13px; background: rgba(255,255,255,10); }"
+            "QToolButton:hover { border-color: #4fd8ff; background: rgba(79,216,255,35); }"
+        )
+        top.addWidget(self.restore_btn, 0, Qt.AlignTop)
+        col.addLayout(top)
+
+        seek_row = QHBoxLayout()
+        seek_row.setSpacing(6)
+        self.pos_lbl = QLabel("0:00")
+        self.dur_lbl = QLabel("0:00")
+        for lbl in (self.pos_lbl, self.dur_lbl):
+            lbl.setFont(theme.body_font(10))
+            lbl.setStyleSheet(f"color: {theme.FAINT};")
+        self.seek = SeekBar()
+        self.seek.setFixedHeight(14)
+        self.seek.seeked.connect(state.seek)
+        seek_row.addWidget(self.pos_lbl)
+        seek_row.addWidget(self.seek, 1)
+        seek_row.addWidget(self.dur_lbl)
+        col.addLayout(seek_row)
+
         bot = QHBoxLayout()
-        bot.setSpacing(8)
-        self.back_btn = BlobButton("prev", 36, tip="Back")
-        self.play_btn = BlobButton("play", 42, tip="Play / Pause")
-        self.next_btn = BlobButton("next", 36, tip="Skip")
-        self.dj_btn = BlobButton("dj", 34, "DJ", checkable=True, tip="AI DJ")
-        self.heart_btn = BlobButton("heart", 34, checkable=True, tip="Favorite")
-        self.restore_btn = BlobButton("expand", 34, "FULL", tip="Restore full player window")
-        for b in (self.back_btn, self.play_btn, self.next_btn, self.dj_btn, self.heart_btn):
+        bot.setSpacing(7)
+        self.back_btn = BlobButton("prev", 30, tip="Back")
+        self.play_btn = BlobButton("play", 34, tip="Play / Pause")
+        self.next_btn = BlobButton("next", 30, tip="Skip")
+        self.dj_btn = BlobButton("dj", 30, "DJ", checkable=True, tip="AI DJ")
+        self.heart_btn = BlobButton("heart", 30, checkable=True, tip="Favorite")
+        for b in (self.back_btn, self.play_btn, self.next_btn):
             bot.addWidget(b)
         bot.addStretch(1)
-        bot.addWidget(self.restore_btn)
-        lay.addLayout(bot)
+        bot.addWidget(self.dj_btn)
+        bot.addWidget(self.heart_btn)
+        col.addLayout(bot)
+        root.addLayout(col, 1)
 
         self.back_btn.clicked.connect(state.back)
         self.play_btn.clicked.connect(state.toggle)
@@ -357,8 +403,46 @@ class FaceplateMiniWindow(QWidget):
         state.playback_state_changed.connect(self._sync)
         state.mode_changed.connect(self._sync)
         state.stats_changed.connect(self._sync)
-        state.audio_specs_ready.connect(lambda *_: self._sync())
+        state.covers.ready.connect(lambda *_: self._sync_thumb())
+        state.position_changed.connect(self._on_pos)
+        state.duration_changed.connect(self._on_dur)
         self._sync()
+
+    def _on_pos(self, ms: int):
+        if not self.seek.isSliderDown():
+            self.seek.setValue(ms)
+        self.pos_lbl.setText(fmt_time(ms / 1000.0))
+
+    def _on_dur(self, d: int):
+        self.seek.setRange(0, d)
+        self.dur_lbl.setText(fmt_time(d / 1000.0))
+
+    def _sync_thumb(self):
+        cur = self.state.current()
+        a = self.state.album_of.get(cur) if cur is not None else None
+        img = self.state.covers.get(a, 160) if a is not None else None
+        if img is None or img.isNull():
+            img = placeholder_cover(a.key if a else "mini", 160, a.title if a else "MUQ")
+        c = accent_of(img)
+        self._accent = c
+        px = QPixmap(82, 82)
+        px.fill(Qt.transparent)
+        p = QPainter(px)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0, 0, 82, 82), 12, 12)
+        p.setClipPath(clip)
+        p.drawImage(QRectF(0, 0, 82, 82), img)
+        p.setPen(QColor(255, 255, 255, 45))
+        p.drawPath(clip)
+        p.end()
+        self.thumb.setPixmap(px)
+        lo, hi = c.darker(135).name(), c.lighter(120).name()
+        self.seek.setStyleSheet(
+            "QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: rgba(255,255,255,22); }"
+            f"QSlider::sub-page:horizontal {{ border-radius: 2px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {lo}, stop:1 {hi}); }}"
+        )
 
     def _sync(self, *_):
         s = self.state
@@ -371,18 +455,21 @@ class FaceplateMiniWindow(QWidget):
         self.heart_btn.set_icon("heart_filled" if fav else "heart")
         if cur is not None and cur in s.tracks:
             t = s.tracks[cur]
-            spec = s.specs_cache.get(cur)
-            bits = [t.title]
-            if t.artist:
-                bits.append(t.artist)
-            if spec and spec.lcd_summary():
-                bits.append(spec.lcd_summary())
-            if s.dj_on:
-                bits.append("DJ ON")
-            self.lcd.set_left("  —  ".join(bits))
+            self.title_lbl.setText(QFontMetrics(self.title_lbl.font()).elidedText(t.title, Qt.ElideRight, 285))
+            self.artist_lbl.setText(
+                QFontMetrics(self.artist_lbl.font()).elidedText(t.artist or "Unknown artist", Qt.ElideRight, 285)
+            )
         else:
-            self.lcd.set_left("MUQ·DJ HEAD UNIT  ·  STANDBY")
-        self.lcd.set_active(playing)
+            self.title_lbl.setText("Nothing playing")
+            self.artist_lbl.setText("Press DJ or play a song")
+        self._sync_thumb()
+
+    def refresh_fonts(self):
+        self.title_lbl.setFont(theme.body_font(13, QFont.DemiBold))
+        self.artist_lbl.setFont(theme.body_font(11))
+        for lbl in (self.pos_lbl, self.dur_lbl):
+            lbl.setFont(theme.body_font(10))
+        self._sync()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -572,10 +659,17 @@ class MainWindow(QMainWindow):
         self.tabs.idClicked.connect(self.go)
         sl.addStretch(1)
 
+        self.font_btn = QPushButton("FONT")
+        self.font_btn.setObjectName("MiniChip")
+        self.font_btn.setCursor(Qt.PointingHandCursor)
+        self.font_btn.setToolTip("Choose app font family")
+        self.font_btn.clicked.connect(self._font_menu)
+        sl.addWidget(self.font_btn, 0, Qt.AlignHCenter)
+
         self.db_badge = QPushButton("NO DB\nClick to open")
         self.db_badge.setObjectName("DbBadge")
         self.db_badge.setCursor(Qt.PointingHandCursor)
-        self.db_badge.setToolTip("Switch database, reload library, or enter Faceplate mode")
+        self.db_badge.setToolTip("Switch database, reload library, or open Popup Mini-Player")
         self.db_badge.clicked.connect(self._db_badge_menu)
         sl.addWidget(self.db_badge)
 
@@ -739,6 +833,26 @@ class MainWindow(QMainWindow):
         if path:
             self._open_db_safe(path)
 
+    def _apply_font_preset(self, preset_id: str):
+        key = theme.set_font_preset(preset_id)
+        self.state.settings.setValue("font_preset", key)
+        app = QApplication.instance()
+        if app is not None:
+            app.setFont(theme.ui_font())
+            app.setStyleSheet(theme.build_stylesheet())
+        self.player.refresh_fonts()
+        self.faceplate.refresh_fonts()
+        self.state.toast.emit(f"Font switched to {theme.FONT_PRESETS[key][0]}")
+
+    def _font_menu(self):
+        m = QMenu(self)
+        cur = theme.current_font_preset()
+        for pid, (title, _, _) in theme.FONT_PRESETS.items():
+            act = m.addAction(title, lambda p=pid: self._apply_font_preset(p))
+            act.setCheckable(True)
+            act.setChecked(pid == cur)
+        m.exec(self.font_btn.mapToGlobal(QPoint(self.font_btn.width() + 6, 0)))
+
     def _db_badge_menu(self):
         m = QMenu(self)
         m.addAction(theme.icon("folder"), "Open Database (.db)…", self.open_db_dialog)
@@ -750,7 +864,13 @@ class MainWindow(QMainWindow):
         if self.state.db is not None:
             m.addAction(theme.icon("refresh"), "Reload Library", self.encoder.reload)
         m.addSeparator()
-        m.addAction(theme.icon("mini"), "Car-Stereo Faceplate Mode", self.enter_faceplate)
+        fsub = m.addMenu("Font")
+        cur = theme.current_font_preset()
+        for pid, (title, _, _) in theme.FONT_PRESETS.items():
+            act = fsub.addAction(title, lambda p=pid: self._apply_font_preset(p))
+            act.setCheckable(True)
+            act.setChecked(pid == cur)
+        m.addAction(theme.icon("mini"), "Popup Mini-Player", self.enter_faceplate)
         m.exec(self.db_badge.mapToGlobal(QPoint(self.db_badge.width() + 6, 0)))
 
     def _on_library_changed(self):

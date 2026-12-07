@@ -54,13 +54,11 @@ class AlbumDetail(QWidget):
         row.setSpacing(8)
         play = BlobButton("play", 38, "PLAY")
         shuf = BlobButton("shuffle", 38, "SHUFFLE")
-        dj = BlobButton("dj", 38, "DJ FROM HERE", tip="Start DJ mode seeded from this album")
         tag = BlobButton("tag", 38, tip="Edit album files in Tagger")
         play.clicked.connect(lambda: self.album and state.play_album(self.album))
         shuf.clicked.connect(lambda: self.album and state.play_album(self.album, shuffle=True))
-        dj.clicked.connect(lambda: self.album and state.start_dj_from(self.album.track_ids))
         tag.clicked.connect(self._edit_in_tagger)
-        for b in (play, shuf, dj, tag):
+        for b in (play, shuf, tag):
             row.addWidget(b)
         row.addStretch(1)
         right.addLayout(row)
@@ -203,10 +201,7 @@ class AlbumsPage(QWidget):
 
         shuf = BlobButton("shuffle", 34, tip="Shuffle the whole library")
         shuf.clicked.connect(state.shuffle_library)
-        dj = BlobButton("dj", 34, tip="DJ: random start, or more like what's playing")
-        dj.clicked.connect(state.dj_button)
         top.addWidget(shuf)
-        top.addWidget(dj)
         root.addLayout(top)
 
         # Sort pills row (shown on All Albums view)

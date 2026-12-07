@@ -30,7 +30,7 @@ from ..core.audio import AudioSpecs, read_audio_specs
 from ..core.config import artist_names as core_artist_names
 from ..core.db import Database, Playlist, TrackRow, TrackStats
 from ..core.dj import DJ, DJPickReason, DJSettings
-from ..core.labels import MIN_TRACKS, assign
+from ..core.labels import MIN_TRACKS, assign, discover_microgenres
 from ..core.search import Index, project_2d
 from .loose import LooseFiles, path_key
 
@@ -555,11 +555,29 @@ class PlayerState(QObject):
         self.genres_of = {}
         if not names or self.index is None or not len(self.index):
             return
-        picks = assign(self.index.vectors, labels)
+        tag_genres = [self.tracks[int(tid)].genre if int(tid) in self.tracks else "" for tid in self.index.ids]
+        picks = assign(self.index.vectors, labels, label_names=names, tag_genres=tag_genres)
         members: dict[str, list[int]] = {n: [] for n in names}
         for tid, gs in zip(self.index.ids, picks):
             for g in gs:
                 members[names[g]].append(int(tid))
+        # Discover novel microgenre scenes (e.g. EDM Trap, Hybrid Bass, Wave, Color Bass)
+        # that are cohesive in MuQ-MuLan space and not already covered by standard DB labels
+        artists_list = [self.tracks[int(tid)].artist if int(tid) in self.tracks else "" for tid in self.index.ids]
+        micro = discover_microgenres(
+            [int(t) for t in self.index.ids],
+            self.index.vectors,
+            tag_genres,
+            names,
+            min_tracks=MIN_TRACKS,
+            artists=artists_list,
+            existing_sets=[set(ids) for ids in members.values() if len(ids) >= MIN_TRACKS],
+        )
+        for mname, mids in micro.items():
+            if mname not in members:
+                members[mname] = mids
+                if mname not in self.genre_names:
+                    self.genre_names.append(mname)
         self.db.sync_genre_playlists(members, MIN_TRACKS)
 
     def genre_zones(self) -> dict[str, list[int]]:
@@ -886,6 +904,15 @@ class PlayerState(QObject):
             return False
         return True
 
+    def _record_listened(self, tid: int | None):
+        """Add a track to listening history ONLY once it was genuinely listened to (never skipped)."""
+        if tid is None or tid not in self.encoded:
+            return
+        if not self.dj_history or self.dj_history[-1] != tid:
+            self.dj_history.append(tid)
+            if len(self.dj_history) > 48:
+                self.dj_history = self.dj_history[-48:]
+
     def dj_button(self):
         """Nothing playing: start DJ from a random song. Playing: DJ from this song.
         Pressing it again while DJ is on turns DJ off (the current song keeps playing)."""
@@ -920,7 +947,8 @@ class PlayerState(QObject):
             self.seed = cur
             self.queue, self.pos = [cur], 0
             self.dj.note_played(cur)
-            self.dj_history = [cur]
+            if self.position() >= 15_000:
+                self._record_listened(cur)
             self.dj_on, self.shuffle, self.mode = True, False, "dj"
             self.refresh_dj_lookahead()
             self.mode_changed.emit()
@@ -950,7 +978,7 @@ class PlayerState(QObject):
             self.toast.emit("That song isn't encoded yet, so the DJ started from a random song")
         self.dj.reset()
         self.seed = seed
-        self.dj_history = [seed]
+        self.dj_history = []
         self.dj_reason = None
         self.queue, self.pos = [seed], 0
         self._unshuffled_queue = None
@@ -968,9 +996,8 @@ class PlayerState(QObject):
             self.toast.emit("This song isn't encoded yet, so the DJ can't use it as a seed")
             return
         self.seed = cur
-        self.queue = self.queue[: self.pos + 1]
+        self.queue, self.pos = [cur], 0
         self.dj.note_played(cur)
-        self.dj_history = [cur]
         self.dj_on, self.shuffle, self.mode = True, False, "dj"
         self.refresh_dj_lookahead()
         self.mode_changed.emit()
@@ -978,21 +1005,23 @@ class PlayerState(QObject):
         self.toast.emit(f"DJ reseeded from “{self.tracks[cur].title}”")
 
     def dj_skip(self):
-        """Jump to a brand new random seed and keep DJing from there."""
+        """Jump to a brand new random seed without keeping the skipped seed in queue or history."""
         if not self._require_dj():
             return
+        cur = self.current()
+        if cur is not None and self.position() >= 15_000:
+            self._record_listened(cur)
         self._note_manual_skip()
         seed = self.dj.random_track()
         if seed is None:
             return
         self.seed = seed
         self.dj_reason = None
-        self.queue = self.queue[: self.pos + 1] + [seed]
-        self.pos += 1
+        # Do NOT keep skipped DJ seeds in queue or listening history
+        upcoming = self.queue[self.pos + 1 :] if self.pos >= 0 else []
+        self.queue = [seed] + upcoming
+        self.pos = 0
         self.dj_on, self.mode = True, "dj"
-        self.dj_history.append(seed)
-        if len(self.dj_history) > 48:
-            self.dj_history = self.dj_history[-48:]
         self._play_current()
         self.refresh_dj_lookahead()
         self.queue_changed.emit()
@@ -1068,12 +1097,10 @@ class PlayerState(QObject):
             nxt, reason = self._pick_next_dj_track()
             if nxt is None:
                 return False
-            self.queue.append(nxt)
-            self.pos += 1
+            # Keep only the active track + upcoming queue in DJ mode (no stale/skipped history piling up)
+            self.queue = [nxt]
+            self.pos = 0
             self.dj_reason = reason
-            self.dj_history.append(nxt)
-            if len(self.dj_history) > 48:
-                self.dj_history = self.dj_history[-48:]
             return True
         if self.repeat_mode == "all" and self.queue:
             self.pos = 0
@@ -1082,14 +1109,20 @@ class PlayerState(QObject):
         return False
 
     def next(self, auto: bool = False):
+        cur = self.current()
         if not auto:
+            # Record in listening history ONLY if actually listened (>=15s); never record skipped songs
+            if cur is not None and self.position() >= 15_000:
+                self._record_listened(cur)
             self._note_manual_skip()
-        elif self.current() is not None:
-            self._record_play_completed(self.current())
+        elif cur is not None:
+            self._record_listened(cur)
+            self._record_play_completed(cur)
         if self._advance_queue(auto=auto):
             self._play_current()
             if self.dj_on:
                 self.refresh_dj_lookahead()
+            self.queue_changed.emit()
             self.queue_changed.emit()
         else:
             self._cancel_fade()

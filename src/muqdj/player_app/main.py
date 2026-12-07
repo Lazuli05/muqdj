@@ -44,7 +44,7 @@ def selftest(db: str, report: str) -> int:
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2], sys.argv[3])
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSettings, Qt
     from PySide6.QtWidgets import QApplication
 
     from ..qtutil import app_icon, install_app_runtime
@@ -56,9 +56,11 @@ def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName("MuQ DJ Player")
+    saved_font = str(QSettings("muqdj", "player").value("font_preset", "hybrid"))
+    theme.set_font_preset(saved_font)
     app.setStyle(theme.Y2KStyle())
     app.setFont(theme.ui_font())
-    app.setStyleSheet(theme.STYLESHEET)
+    app.setStyleSheet(theme.build_stylesheet())
     app.setWindowIcon(app_icon("player"))
 
     state = PlayerState()
