@@ -40,7 +40,7 @@ class TaggerPanel(QWidget):
         self._apply_failed = 0
 
         self.setAcceptDrops(True)
-        self.setStyleSheet(style.EXTRA)
+        self.setStyleSheet(style.build_extra())
         self.load = LoadPage(self.settings)
         self.review = ReviewPage(self.load.options)
         self.history = HistoryPage(backup_root)
@@ -59,14 +59,11 @@ class TaggerPanel(QWidget):
         sb.setSpacing(0)
         if self._header_mode:
             for i, (name, _) in enumerate(PAGES):
-                b = QPushButton(name)
+                b = QPushButton(name.title())
                 b.setObjectName("Seg")
+                b.setProperty("segPos", "first" if i == 0 else ("last" if i == len(PAGES) - 1 else "mid"))
                 b.setCheckable(True)
                 b.setCursor(Qt.PointingHandCursor)
-                if i == 0:
-                    b.setStyleSheet("border-top-left-radius: 15px; border-bottom-left-radius: 15px;")
-                if i == len(PAGES) - 1:
-                    b.setStyleSheet("border-top-right-radius: 15px; border-bottom-right-radius: 15px;")
                 self.seg.addButton(b, i)
                 sb.addWidget(b)
             self.seg.button(0).setChecked(True)
@@ -137,6 +134,13 @@ class TaggerPanel(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._place_log()
+
+    def refresh_theme(self):
+        self.setStyleSheet(style.build_extra())
+        if hasattr(self.load, "drop") and hasattr(self.load.drop, "folder_ic"):
+            self.load.drop.folder_ic.setPixmap(theme.icon_pixmap("folder", theme.active_theme().accent, 46))
+        self.load._changed()
+        self.update()
 
     def go(self, i: int):
         if self.seg.button(i):

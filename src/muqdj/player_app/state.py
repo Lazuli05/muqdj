@@ -234,15 +234,17 @@ class PlayerState(QObject):
     navigate_map = Signal(int)
     navigate_tagger = Signal(list)
 
-    def __init__(self):
+    def __init__(self, dj_enabled: bool = True):
         super().__init__()
-        self.settings = QSettings("muqdj", "player")
+        self.dj_enabled = bool(dj_enabled)
+        self.settings = QSettings("muqdj", "player" if dj_enabled else "player-lite")
         try:
             saved = json.loads(str(self.settings.value("dj_settings", "{}")))
         except ValueError:
             saved = {}
         self.dj_settings = DJSettings.from_dict(saved if isinstance(saved, dict) else {})
         self.db: Database | None = None
+        self.folder_roots: list[str] = []
         self.index: Index | None = None
         self.dj: DJ | None = None
         self.tracks: dict[int, TrackRow] = {}
@@ -351,9 +353,27 @@ class PlayerState(QObject):
         rec.insert(0, resolved)
         self.settings.setValue("recent_dbs", json.dumps(rec[:MAX_RECENT_DBS]))
 
-    # ---- DB lifecycle ----
+    def recent_folders(self) -> list[str]:
+        raw = self.settings.value("recent_folders", "[]")
+        try:
+            items = json.loads(str(raw))
+        except (TypeError, ValueError):
+            items = []
+        if not isinstance(items, list):
+            return []
+        return [str(p) for p in items if isinstance(p, str) and Path(p).is_dir()]
 
-    def open_db(self, path: str):
+    def _remember_folder(self, folder: str):
+        resolved = str(Path(folder).resolve())
+        self.settings.setValue("last_folder", resolved)
+        rec = [p for p in self.recent_folders() if path_key(p) != path_key(resolved)]
+        rec.insert(0, resolved)
+        self.settings.setValue("recent_folders", json.dumps(rec[:MAX_RECENT_DBS]))
+
+    def has_library(self) -> bool:
+        return self.db is not None or bool(self.folder_roots)
+
+    def _reset_session(self):
         self._cancel_fade()
         for deck in self._decks:
             deck.stop()
@@ -378,6 +398,25 @@ class PlayerState(QObject):
         self._max_pos_ms = 0
         self._missing_streak = 0
 
+    def open_folder(self, folder: str):
+        """Open a plain music folder directly (no embeddings DB required — ideal for No-DJ Player)."""
+        resolved = str(Path(folder).resolve())
+        if not Path(resolved).is_dir():
+            raise FileNotFoundError(f"Folder not found: {folder}")
+        self._reset_session()
+        self.folder_roots = [resolved]
+        self._remember_folder(resolved)
+        self.reload()
+        self.mode_changed.emit()
+        self.queue_changed.emit()
+        self.dj_reason_changed.emit(None)
+        self.dj_lookahead_changed.emit()
+
+    # ---- DB lifecycle ----
+
+    def open_db(self, path: str):
+        self._reset_session()
+        self.folder_roots = []
         self.db = Database(path)
         self._remember_db(path)
         self.reload()
@@ -389,6 +428,31 @@ class PlayerState(QObject):
     def reload(self):
         db = self.db
         if db is None:
+            if self.folder_roots:
+                found = self.loose.find(self.folder_roots, ())
+                self.tracks = {t.id: t for t in found}
+                self.encoded = set()
+                self.by_path = {path_key(t.path): t.id for t in self.tracks.values()}
+                self.covers.set_paths({t.id: t.path for t in self.tracks.values()})
+                saved_favs = set(json.loads(str(self.settings.value("local_favorites", "[]") or "[]")))
+                self.track_stats = {
+                    t.id: TrackStats(favorite=(path_key(t.path) in saved_favs))
+                    for t in self.tracks.values()
+                }
+                self.index = None
+                self.dj = None
+                self.genre_names = []
+                self.genres_of = {}
+                self.map_xy = np.zeros((0, 2), np.float32)
+                self._build_albums()
+                # Build basic folder-mode playlists (Favorites if any)
+                fav_ids = [tid for tid, st in self.track_stats.items() if st.favorite]
+                self.playlists = [Playlist(-1, "Favorites", "user", fav_ids)] if fav_ids else []
+                self.library_changed.emit()
+                self.playlists_changed.emit()
+                self.queue_changed.emit()
+                self.stats_changed.emit()
+                return
             self.tracks = {}
             self.encoded = set()
             self.by_path = {}
@@ -701,19 +765,20 @@ class PlayerState(QObject):
         target = self.current() if tid is None else tid
         if target is None or target not in self.tracks:
             return False
-        if self.db is None or target not in self.encoded:
-            # Allow session-only favorite for unencoded loose files if no DB support
-            cur = self.track_stats.setdefault(target, TrackStats())
-            cur.favorite = not cur.favorite
-            self.stats_changed.emit()
-            self.toast.emit(f"{'Favorited' if cur.favorite else 'Removed favorite'}: {self.tracks[target].title}")
-            return cur.favorite
         cur = self.track_stats.setdefault(target, TrackStats())
         new_val = not cur.favorite
         cur.favorite = new_val
-        self.db.set_favorite(target, new_val)
+        if self.db is not None and target in self.encoded:
+            self.db.set_favorite(target, new_val)
+        else:
+            saved_favs = {path_key(self.tracks[k].path) for k, st in self.track_stats.items() if st.favorite and k in self.tracks}
+            self.settings.setValue("local_favorites", json.dumps(sorted(saved_favs)))
+            if self.db is None and self.folder_roots:
+                fav_ids = [k for k, st in self.track_stats.items() if st.favorite and k in self.tracks]
+                self.playlists = [Playlist(-1, "Favorites", "user", fav_ids)] if fav_ids else []
+                self.playlists_changed.emit()
         self.stats_changed.emit()
-        self.toast.emit(f"{'♥ Favorited' if new_val else 'Removed favorite'}: {self.tracks[target].title}")
+        self.toast.emit(f"{'Favorited' if new_val else 'Removed favorite'}: {self.tracks[target].title}")
         return new_val
 
     def _record_play_completed(self, tid: int):
@@ -899,6 +964,8 @@ class PlayerState(QObject):
         return tid in self.encoded
 
     def _require_dj(self) -> bool:
+        if not self.dj_enabled:
+            return False
         if not self.encoded or self.dj is None:
             self.toast.emit("No encoded tracks yet — run the Encoder to enable the AI DJ")
             return False

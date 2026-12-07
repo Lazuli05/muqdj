@@ -1,14 +1,19 @@
-"""Multi-theme visual system for MuQ DJ Player:
-- 2006 Apple Tuner (default: dark anodized gunmetal + liquid chrome + aqua gel)
-- Pure Y2K Liquid Metal (Oakley / Sony MiniDisc sculptural brushed silver + cobalt gel)
-- Frutiger Aero (luminous sky-water glass + glossy aqua gel)
-- Strawberry Milk (Hello Kitty / Y2K glossy pastel pearl pink + berry gel)
-- Clean Minimal Apple (matte obsidian graphite + Apple Blue + hairline precision)
+"""7-Theme architectural visual system for MuQ / MuQ DJ Player.
+
+Each theme controls layout mode, curated typography, icon style, physical materials,
+album card framing, and backdrop art:
+- standard_dark  : Kubuntu / KDE Breeze dark — modern, flat, clean, nothing fancy
+- standard_light : Kubuntu / KDE Breeze light — clean modern light counterpart
+- liquid_metal   : 3D rounded brushed silver metal around everything (light/dark studio backdrop)
+- apple          : 2000s-2010s iMac OS X — floating art, colored Aqua icons, top text menu bar (light/dark)
+- tuner          : Business-casual dark Y2K car stereo — sleek smoked titanium, no fake LCDs
+- pink           : Kawaii girls' notebook — lined paper, SVG strawberry & heart icons, Polaroid album frame
+- aero           : Frutiger Aero — luminous sky-water aurora, 3D specular bubbles, heavy Aero glass transparency
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,15 +24,34 @@ from PySide6.QtSvg import QSvgRenderer
 
 GLOSS = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {a}, stop:0.48 {b}, stop:0.52 {c}, stop:1 {d})"
 
+# Classic 2006-2010 Mac OS X colored icon palette (for the Apple theme)
+APPLE_ICON_COLORS: dict[str, str] = {
+    "player": "#1c8aff",
+    "albums": "#8b5cf6",
+    "playlists": "#ff4d7e",
+    "map": "#1bbf72",
+    "tag": "#f59e0b",
+    "encode": "#06b6d4",
+    "settings": "#64748b",
+    "dj": "#1c8aff",
+    "heart": "#ff4d7e",
+    "heart_filled": "#ff2d68",
+}
+
 
 @dataclass(frozen=True)
 class ThemeSpec:
     id: str
     name: str
     short: str
+    tagline: str
     is_light: bool
     glossy: bool
+    supports_mode_toggle: bool  # True for liquid_metal (backdrop only) and apple (full light/dark)
+    mode: str                   # "dark" | "light"
     titlebar_bgr: int
+    body_family: str
+    display_family: str
     bg_top: str
     bg_bottom: str
     panel: str
@@ -62,7 +86,6 @@ class ThemeSpec:
     list_hover: str
     scroll_handle: str
     tooltip_bg: str
-    # Custom-painted BlobButton / SeekBar / Canvas material stops (4-stop vertical gradient)
     btn_rest: tuple[str, str, str, str]
     btn_hover: tuple[str, str, str, str]
     btn_down: tuple[str, str, str, str]
@@ -82,24 +105,413 @@ class ThemeSpec:
     header_bar_hover: str
     map_bg: str
     map_grid: str
-    # Structural / feature differences per theme (more than just color!)
-    tab_radius: int = 20
-    console_radius: int = 32
-    chip_radius: int = 13
-    show_beat_meter: bool = True
-    cover_reflection: float = 0.18
-    cover_gloss: bool = True
+    tab_radius: int = 18
+    console_radius: int = 30
+    chip_radius: int = 12
+    show_beat_meter: bool = False
+    cover_reflection: float = 0.0
+    cover_gloss: bool = False
     sidebar_flat: bool = False
+    nav_mode: str = "left_list"  # "left_tiles" | "top_bar" | "top_text_bar" | "left_list"
+    icon_stroke: float = 1.7
+    icon_variant: str = "standard"
+    swatch: tuple[str, str, str] = ("#1b1e20", "#232629", "#3daee9")
+
+
+_APPLE_LIGHT = ThemeSpec(
+    id="apple",
+    name="Apple (Classic OS X)",
+    short="Apple",
+    tagline="2000s-2010s iMac OS X · top text menus, floating covers, colored icons",
+    is_light=True,
+    glossy=True,
+    supports_mode_toggle=True,
+    mode="light",
+    titlebar_bgr=0x00ECE8E4,
+    body_family="Segoe UI",
+    display_family="Segoe UI Semibold",
+    bg_top="#f7f8fa",
+    bg_bottom="#e7eaef",
+    panel="#f0f2f5",
+    edge="#c4cad3",
+    edge_light="#ffffff",
+    text="#1d1f23",
+    muted="#5d6470",
+    faint="#818996",
+    accent="#167efb",
+    accent_deep="#005ce6",
+    accent_fg="#ffffff",
+    sidebar_grad="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f6f8, stop:1 #dcdfe5)",
+    sidebar_border="#c2c7d0",
+    glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,235), stop:1 rgba(240,243,248,225))",
+    glass_border="rgba(165,174,188,135)",
+    glass_top="rgba(255,255,255,250)",
+    console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,240), stop:0.5 rgba(235,239,245,232), stop:1 rgba(218,224,233,235))",
+    console_border="rgba(155,165,180,150)",
+    console_top="rgba(255,255,255,255)",
+    minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f6f8, stop:0.5 #e3e6eb, stop:1 #d2d6de)",
+    minibar_border="#b9bfc9",
+    faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fbfcfd, stop:0.5 #e8ecf2, stop:1 #d7dce5)",
+    faceplate_border="#b2bac6",
+    faceplate_top="#ffffff",
+    popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #edf0f5)",
+    menu_bg="rgba(252,253,255,248)",
+    input_bg="#ffffff",
+    input_border="#bcc3ce",
+    input_bottom="#d3d8e0",
+    table_alt="rgba(0,0,0,6)",
+    table_sel="rgba(22,126,251,38)",
+    list_hover="rgba(0,0,0,10)",
+    scroll_handle="#b5bdc9",
+    tooltip_bg="#f8f9fb",
+    btn_rest=("#ffffff", "#eef1f6", "#dfe4ec", "#eceff5"),
+    btn_hover=("#ffffff", "#f6f8fb", "#e8ecf3", "#f4f6fa"),
+    btn_down=("#d3d9e3", "#dfe4ec", "#e8ecf2", "#d8dee8"),
+    btn_on=("#72baff", "#2288ff", "#0062eb", "#2c92ff"),
+    btn_disabled=("#ebedf0", "#e3e6ea", "#dce0e5", "#e5e8ec"),
+    btn_border="#aeb6c4",
+    btn_on_border="#7cc0ff",
+    btn_fg="#23272e",
+    btn_on_fg="#ffffff",
+    btn_gloss_alpha=135,
+    chrome_css=GLOSS.format(a="#ffffff", b="#edf0f5", c="#dde2ea", d="#eceff4"),
+    chrome_hover_css=GLOSS.format(a="#ffffff", b="#f6f8fb", c="#e7ebf2", d="#f4f6fa"),
+    aqua_gloss_css=GLOSS.format(a="#7cc0ff", b="#248aff", c="#0064eb", d="#2c93ff"),
+    aqua_hover_css=GLOSS.format(a="#95ccff", b="#3d99ff", c="#0e72f5", d="#4ba3ff"),
+    chip_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e4e8ef)",
+    header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,230), stop:1 rgba(232,237,244,210))",
+    header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(215,234,255,235), stop:1 rgba(185,218,255,210))",
+    map_bg="#18202c",
+    map_grid="#2b384c",
+    tab_radius=12,
+    console_radius=28,
+    chip_radius=12,
+    show_beat_meter=False,
+    cover_reflection=0.14,
+    cover_gloss=False,
+    sidebar_flat=True,
+    nav_mode="top_text_bar",
+    icon_stroke=1.65,
+    icon_variant="apple",
+    swatch=("#f7f8fa", "#e3e6eb", "#167efb"),
+)
+
+_APPLE_DARK = replace(
+    _APPLE_LIGHT,
+    is_light=False,
+    mode="dark",
+    titlebar_bgr=0x001E1C1B,
+    bg_top="#1e2024",
+    bg_bottom="#121316",
+    panel="#1a1c20",
+    edge="#333740",
+    edge_light="#545a67",
+    text="#f0f2f5",
+    muted="#98a0ad",
+    faint="#6a717d",
+    accent="#2e92ff",
+    accent_deep="#0066e6",
+    accent_fg="#ffffff",
+    sidebar_grad="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2b2e35, stop:1 #1b1d22)",
+    sidebar_border="rgba(255,255,255,22)",
+    glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(46,50,58,220), stop:1 rgba(26,28,33,235))",
+    glass_border="rgba(255,255,255,26)",
+    glass_top="rgba(255,255,255,58)",
+    console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(62,67,78,200), stop:0.5 rgba(30,33,39,225), stop:1 rgba(18,20,24,240))",
+    console_border="rgba(255,255,255,28)",
+    console_top="rgba(255,255,255,75)",
+    minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2e323a, stop:0.5 #202329, stop:1 #16181c)",
+    minibar_border="rgba(255,255,255,24)",
+    faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #353942, stop:0.5 #21242b, stop:1 #17191e)",
+    faceplate_border="#4b515e",
+    faceplate_top="#767f91",
+    popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2c3038, stop:1 #1a1c21)",
+    menu_bg="rgba(36,39,46,246)",
+    input_bg="rgba(12,14,17,210)",
+    input_border="#3a3f4a",
+    input_bottom="#4c5260",
+    table_alt="rgba(255,255,255,6)",
+    table_sel="rgba(46,146,255,48)",
+    list_hover="rgba(255,255,255,14)",
+    scroll_handle="#4c5260",
+    tooltip_bg="#24272e",
+    btn_rest=("#4e5461", "#333842", "#24272f", "#2f333d"),
+    btn_hover=("#5d6473", "#3e4450", "#2d313b", "#393f4b"),
+    btn_down=("#24272e", "#1d2026", "#181a1f", "#20232a"),
+    btn_on=("#72baff", "#2288ff", "#0062eb", "#2c92ff"),
+    btn_disabled=("#2d3139", "#24272e", "#1d2025", "#22252b"),
+    btn_border="#676f80",
+    btn_on_border="#8bc7ff",
+    btn_fg="#eef1f6",
+    btn_on_fg="#ffffff",
+    btn_gloss_alpha=115,
+    chrome_css=GLOSS.format(a="#464c58", b="#2d313a", c="#21242b", d="#2a2e37"),
+    chrome_hover_css=GLOSS.format(a="#555c6a", b="#383d48", c="#2a2e37", d="#343944"),
+    chip_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3a3f4a, stop:1 #252830)",
+    header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,18), stop:1 rgba(255,255,255,6))",
+    header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(46,146,255,42), stop:1 rgba(46,146,255,14))",
+    map_bg="#101216",
+    map_grid="#232730",
+    swatch=("#1e2024", "#2e323a", "#2e92ff"),
+)
+
+_LIQUID_DARK = ThemeSpec(
+    id="liquid_metal",
+    name="Liquid Metal",
+    short="Liquid",
+    tagline="Sculpted 3D rounded liquid silver everywhere · merged metal timeline & spheres",
+    is_light=True,  # Chrome blobjects are bright silver, so text inside controls is dark ink!
+    glossy=True,
+    supports_mode_toggle=True,
+    mode="dark",    # Dark brushed-charcoal studio backdrop behind the 3D silver blobjects
+    titlebar_bgr=0x00464340,
+    body_family="Bahnschrift",
+    display_family="Michroma",
+    bg_top="#46494f",
+    bg_bottom="#2b2e33",
+    panel="#cfd6df",
+    edge="#7b8696",
+    edge_light="#ffffff",
+    text="#131922",
+    muted="#3c4654",
+    faint="#586374",
+    accent="#1670e8",
+    accent_deep="#0044b5",
+    accent_fg="#ffffff",
+    sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #eef2f7, stop:0.5 #c9d2de, stop:1 #9aa5b5)",
+    sidebar_border="#6a7585",
+    glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f8fc, stop:0.46 #ced7e3, stop:0.52 #b2becd, stop:1 #dde4ee)",
+    glass_border="#6d7888",
+    glass_top="#ffffff",
+    console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.44 #cfd8e4, stop:0.52 #9eaab9, stop:1 #d4dde8)",
+    console_border="#5f6a7a",
+    console_top="#ffffff",
+    minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f6f9fd, stop:0.12 #d2dbe6, stop:0.52 #b0bccb, stop:1 #ccd5e1)",
+    minibar_border="#707b8c",
+    faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.2 #d6dfe9, stop:0.52 #a7b4c5, stop:0.86 #ced8e4, stop:1 #eef3f9)",
+    faceplate_border="#647082",
+    faceplate_top="#ffffff",
+    popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f3f6fb, stop:0.5 #cfd8e4, stop:1 #bac5d4)",
+    menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f8fc, stop:1 #cfd8e4)",
+    input_bg="rgba(255,255,255,215)",
+    input_border="#7a8698",
+    input_bottom="#ffffff",
+    table_alt="rgba(255,255,255,75)",
+    table_sel="rgba(22,112,232,48)",
+    list_hover="rgba(255,255,255,120)",
+    scroll_handle="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #e7edf5, stop:0.5 #8f9cad, stop:1 #636f80)",
+    tooltip_bg="#eef3f9",
+    btn_rest=("#ffffff", "#d1dae6", "#8c99aa", "#c8d2df"),
+    btn_hover=("#ffffff", "#e2e9f2", "#a2afc0", "#d9e2ec"),
+    btn_down=("#98a5b6", "#b6c2d1", "#cfd8e4", "#aebbc9"),
+    btn_on=("#9dd2ff", "#2e92ff", "#004fd6", "#298dff"),
+    btn_disabled=("#d6dde6", "#b8c2cf", "#9aa5b4", "#aeb8c6"),
+    btn_border="#626f82",
+    btn_on_border="#d8eeff",
+    btn_fg="#111824",
+    btn_on_fg="#ffffff",
+    btn_gloss_alpha=215,
+    chrome_css=GLOSS.format(a="#ffffff", b="#cdd7e3", c="#9ba8ba", d="#cbd5e2"),
+    chrome_hover_css=GLOSS.format(a="#ffffff", b="#dfe7f1", c="#aebbc9", d="#dbe3ed"),
+    aqua_gloss_css=GLOSS.format(a="#9bd2ff", b="#2a8eff", c="#004fd6", d="#2c92ff"),
+    aqua_hover_css=GLOSS.format(a="#b8e0ff", b="#49a0ff", c="#0b5ee5", d="#4ea4ff"),
+    chip_bg=GLOSS.format(a="#f8fbff", b="#cfd8e4", c="#a7b4c4", d="#cfd8e4"),
+    header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,225), stop:1 rgba(185,198,214,150))",
+    header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(160,210,255,220), stop:1 rgba(90,165,245,140))",
+    map_bg="#1a212b",
+    map_grid="#2c3747",
+    tab_radius=24,
+    console_radius=34,
+    chip_radius=13,
+    show_beat_meter=False,
+    cover_reflection=0.0,
+    cover_gloss=True,
+    sidebar_flat=False,
+    nav_mode="top_bar",
+    icon_stroke=2.1,
+    icon_variant="liquid",
+    swatch=("#3c3f44", "#cfd8e4", "#1670e8"),
+)
+
+_LIQUID_LIGHT = replace(
+    _LIQUID_DARK,
+    mode="light",
+    titlebar_bgr=0x00ECE8E4,
+    bg_top="#eaedf2",
+    bg_bottom="#cfd5df",
+    swatch=("#eaedf2", "#c8d2df", "#1670e8"),
+)
 
 
 THEMES: dict[str, ThemeSpec] = {
+    "standard_dark": ThemeSpec(
+        id="standard_dark",
+        name="Standard Dark",
+        short="Dark",
+        tagline="Clean Kubuntu / KDE Breeze dark desktop — modern, crisp, zero clutter",
+        is_light=False,
+        glossy=False,
+        supports_mode_toggle=False,
+        mode="dark",
+        titlebar_bgr=0x00201E1B,
+        body_family="Segoe UI",
+        display_family="Segoe UI Semibold",
+        bg_top="#1b1e20",
+        bg_bottom="#1b1e20",
+        panel="#232629",
+        edge="#31363b",
+        edge_light="#454c54",
+        text="#eff0f1",
+        muted="#a1a9b1",
+        faint="#6f7882",
+        accent="#3daee9",
+        accent_deep="#1d86be",
+        accent_fg="#ffffff",
+        sidebar_grad="#232629",
+        sidebar_border="#31363b",
+        glass_bg="#232629",
+        glass_border="#31363b",
+        glass_top="#31363b",
+        console_bg="#232629",
+        console_border="#31363b",
+        console_top="#31363b",
+        minibar_bg="#232629",
+        minibar_border="#31363b",
+        faceplate_bg="#232629",
+        faceplate_border="#3a4047",
+        faceplate_top="#3a4047",
+        popover_bg="#232629",
+        menu_bg="#232629",
+        input_bg="#1b1e20",
+        input_border="#3a4047",
+        input_bottom="#3a4047",
+        table_alt="rgba(255,255,255,6)",
+        table_sel="rgba(61,174,233,52)",
+        list_hover="rgba(255,255,255,12)",
+        scroll_handle="#454c54",
+        tooltip_bg="#2a2e32",
+        btn_rest=("#2d3237", "#2d3237", "#2d3237", "#2d3237"),
+        btn_hover=("#373d44", "#373d44", "#373d44", "#373d44"),
+        btn_down=("#1f2326", "#1f2326", "#1f2326", "#1f2326"),
+        btn_on=("#3daee9", "#3daee9", "#2980b9", "#2980b9"),
+        btn_disabled=("#25292d", "#25292d", "#25292d", "#25292d"),
+        btn_border="#3f464e",
+        btn_on_border="#5bc0f5",
+        btn_fg="#eff0f1",
+        btn_on_fg="#ffffff",
+        btn_gloss_alpha=0,
+        chrome_css="#2d3237",
+        chrome_hover_css="#383e45",
+        aqua_gloss_css="#3daee9",
+        aqua_hover_css="#54bcf2",
+        chip_bg="#2d3237",
+        header_bar_bg="#2a2e33",
+        header_bar_hover="#343a40",
+        map_bg="#141719",
+        map_grid="#262b30",
+        tab_radius=6,
+        console_radius=8,
+        chip_radius=6,
+        show_beat_meter=False,
+        cover_reflection=0.0,
+        cover_gloss=False,
+        sidebar_flat=True,
+        nav_mode="left_list",
+        icon_stroke=1.6,
+        icon_variant="standard",
+        swatch=("#1b1e20", "#232629", "#3daee9"),
+    ),
+    "standard_light": ThemeSpec(
+        id="standard_light",
+        name="Standard Light",
+        short="Light",
+        tagline="Clean Kubuntu / KDE Breeze light desktop — modern, crisp, nothing fancy",
+        is_light=True,
+        glossy=False,
+        supports_mode_toggle=False,
+        mode="light",
+        titlebar_bgr=0x00F1F0EF,
+        body_family="Segoe UI",
+        display_family="Segoe UI Semibold",
+        bg_top="#eff0f1",
+        bg_bottom="#eff0f1",
+        panel="#fcfcfc",
+        edge="#d0d4d8",
+        edge_light="#ffffff",
+        text="#232629",
+        muted="#5b636b",
+        faint="#7f8891",
+        accent="#2980b9",
+        accent_deep="#1b6698",
+        accent_fg="#ffffff",
+        sidebar_grad="#e3e5e7",
+        sidebar_border="#cdd1d6",
+        glass_bg="#fcfcfc",
+        glass_border="#d0d4d8",
+        glass_top="#d0d4d8",
+        console_bg="#fcfcfc",
+        console_border="#d0d4d8",
+        console_top="#d0d4d8",
+        minibar_bg="#f6f7f8",
+        minibar_border="#cfd3d8",
+        faceplate_bg="#fcfcfc",
+        faceplate_border="#c8cdd2",
+        faceplate_top="#c8cdd2",
+        popover_bg="#fcfcfc",
+        menu_bg="#fcfcfc",
+        input_bg="#ffffff",
+        input_border="#c5cad0",
+        input_bottom="#c5cad0",
+        table_alt="rgba(0,0,0,7)",
+        table_sel="rgba(41,128,185,40)",
+        list_hover="rgba(0,0,0,10)",
+        scroll_handle="#bcc2c9",
+        tooltip_bg="#fcfcfc",
+        btn_rest=("#f5f6f7", "#f5f6f7", "#eceef0", "#eceef0"),
+        btn_hover=("#ffffff", "#ffffff", "#f2f4f6", "#f2f4f6"),
+        btn_down=("#dfe3e8", "#dfe3e8", "#dfe3e8", "#dfe3e8"),
+        btn_on=("#3daee9", "#2980b9", "#2980b9", "#1f6fa3"),
+        btn_disabled=("#eceef0", "#eceef0", "#eceef0", "#eceef0"),
+        btn_border="#c2c7cd",
+        btn_on_border="#2980b9",
+        btn_fg="#232629",
+        btn_on_fg="#ffffff",
+        btn_gloss_alpha=0,
+        chrome_css="#f2f4f6",
+        chrome_hover_css="#ffffff",
+        aqua_gloss_css="#2980b9",
+        aqua_hover_css="#3494d1",
+        chip_bg="#eef0f2",
+        header_bar_bg="#eef0f2",
+        header_bar_hover="#e0e7ee",
+        map_bg="#181c20",
+        map_grid="#2b3138",
+        tab_radius=6,
+        console_radius=8,
+        chip_radius=6,
+        show_beat_meter=False,
+        cover_reflection=0.0,
+        cover_gloss=False,
+        sidebar_flat=True,
+        nav_mode="left_list",
+        icon_stroke=1.6,
+        icon_variant="standard",
+        swatch=("#eff0f1", "#fcfcfc", "#2980b9"),
+    ),
+    "liquid_metal": _LIQUID_DARK,
+    "apple": _APPLE_LIGHT,
     "tuner": ThemeSpec(
         id="tuner",
-        name="2006 Apple Tuner",
+        name="Tuner",
         short="Tuner",
+        tagline="Business-casual Y2K car stereo · dark smoked titanium, modern L·BEAT·R meter",
         is_light=False,
         glossy=True,
+        supports_mode_toggle=False,
+        mode="dark",
         titlebar_bgr=0x00120E0D,
+        body_family="Segoe UI",
+        display_family="Michroma",
         bg_top="#161b22",
         bg_bottom="#06080b",
         panel="#12161c",
@@ -113,7 +525,7 @@ THEMES: dict[str, ThemeSpec] = {
         accent_fg="#03202c",
         sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1f2630, stop:0.88 #12171e, stop:1 #090c10)",
         sidebar_border="rgba(255,255,255,22)",
-        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(36,44,56,208), stop:1 rgba(12,16,22,235))",
+        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(36,44,56,210), stop:1 rgba(12,16,22,235))",
         glass_border="rgba(255,255,255,24)",
         glass_top="rgba(255,255,255,60)",
         console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(72,84,100,132), stop:0.48 rgba(24,30,38,188), stop:1 rgba(11,14,19,228))",
@@ -126,7 +538,7 @@ THEMES: dict[str, ThemeSpec] = {
         faceplate_top="#c2d0de",
         popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #28313d, stop:1 #12161c)",
         menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #262e39, stop:1 #14181f)",
-        input_bg="rgba(7, 10, 14, 215)",
+        input_bg="rgba(7,10,14,215)",
         input_border="#303946",
         input_bottom="#465160",
         table_alt="rgba(255,255,255,7)",
@@ -143,7 +555,7 @@ THEMES: dict[str, ThemeSpec] = {
         btn_on_border="#e8f9ff",
         btn_fg="#e9f2fa",
         btn_on_fg="#03202c",
-        btn_gloss_alpha=150,
+        btn_gloss_alpha=145,
         chrome_css=GLOSS.format(a="#4a5563", b="#2a313b", c="#1c222a", d="#262d37"),
         chrome_hover_css=GLOSS.format(a="#5a6676", b="#333b47", c="#222932", d="#2e3642"),
         aqua_gloss_css=GLOSS.format(a="#a6f0ff", b="#33bdf0", c="#0a86c0", d="#29b8ee"),
@@ -153,135 +565,160 @@ THEMES: dict[str, ThemeSpec] = {
         header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(79,216,255,34), stop:1 rgba(79,216,255,10))",
         map_bg="#090d12",
         map_grid="#18222e",
-    ),
-    "liquid": ThemeSpec(
-        id="liquid",
-        name="Y2K Liquid Metal",
-        short="Liquid",
-        is_light=True,
-        glossy=True,
-        titlebar_bgr=0x00E4DDD6,
-        bg_top="#e7edf4",
-        bg_bottom="#9eaac0",
-        panel="#cfd7e2",
-        edge="#8a96a8",
-        edge_light="#ffffff",
-        text="#111926",
-        muted="#3f4d61",
-        faint="#5b697e",
-        accent="#1473e6",
-        accent_deep="#0047b3",
-        accent_fg="#ffffff",
-        sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #eef3f9, stop:0.45 #cfd7e3, stop:0.88 #aeb9c9, stop:1 #7b8798)",
-        sidebar_border="rgba(40,54,74,65)",
-        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(248,251,255,215), stop:0.48 rgba(215,224,236,195), stop:0.52 rgba(194,205,220,200), stop:1 rgba(224,232,242,215))",
-        glass_border="rgba(70,84,104,95)",
-        glass_top="rgba(255,255,255,235)",
-        console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,235), stop:0.45 rgba(208,217,229,225), stop:0.52 rgba(164,176,194,230), stop:1 rgba(212,221,232,235))",
-        console_border="rgba(68,82,102,130)",
-        console_top="rgba(255,255,255,250)",
-        minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5f8fc, stop:0.08 #d4dce7, stop:0.5 #b8c3d2, stop:1 #9aa6b8)",
-        minibar_border="rgba(255,255,255,220)",
-        faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.18 #d7e0ea, stop:0.5 #a8b5c6, stop:0.85 #cbd5e2, stop:1 #edf2f8)",
-        faceplate_border="#67758a",
-        faceplate_top="#ffffff",
-        popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f0f4f9, stop:0.5 #d2dbe6, stop:1 #bcc7d6)",
-        menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f4f7fb, stop:1 #d3dce7)",
-        input_bg="rgba(255, 255, 255, 205)",
-        input_border="#7c899c",
-        input_bottom="#ffffff",
-        table_alt="rgba(255,255,255,55)",
-        table_sel="rgba(20,115,230,45)",
-        list_hover="rgba(255,255,255,110)",
-        scroll_handle="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #e2e8f0, stop:0.5 #8f9cad, stop:1 #647183)",
-        tooltip_bg="#eef3f8",
-        btn_rest=("#ffffff", "#cfd8e4", "#8d9bad", "#c4cedb"),
-        btn_hover=("#ffffff", "#dfe7f1", "#9eadbf", "#d5dfe9"),
-        btn_down=("#98a5b6", "#b6c2d1", "#cfd8e4", "#aebbc9"),
-        btn_on=("#9dd2ff", "#2e92ff", "#004fd6", "#298dff"),
-        btn_disabled=("#d6dde6", "#b8c2cf", "#9aa5b4", "#aeb8c6"),
-        btn_border="#6d7b8e",
-        btn_on_border="#d8eeff",
-        btn_fg="#121b28",
-        btn_on_fg="#ffffff",
-        btn_gloss_alpha=200,
-        chrome_css=GLOSS.format(a="#f8fbff", b="#ccd6e2", c="#9aa8ba", d="#c7d1de"),
-        chrome_hover_css=GLOSS.format(a="#ffffff", b="#dde5ef", c="#aebbc9", d="#d9e2ec"),
-        aqua_gloss_css=GLOSS.format(a="#9bd2ff", b="#2a8eff", c="#004fd6", d="#2c92ff"),
-        aqua_hover_css=GLOSS.format(a="#b8e0ff", b="#49a0ff", c="#0b5ee5", d="#4ea4ff"),
-        chip_bg=GLOSS.format(a="#f6f9fd", b="#cfd8e4", c="#a7b4c4", d="#cfd8e4"),
-        header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,210), stop:1 rgba(185,198,214,130))",
-        header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(160,210,255,210), stop:1 rgba(90,165,245,120))",
-        map_bg="#182230",
-        map_grid="#2b3a4f",
-        tab_radius=26,
-        console_radius=36,
+        tab_radius=20,
+        console_radius=32,
         chip_radius=13,
         show_beat_meter=True,
-        cover_reflection=0.20,
+        cover_reflection=0.18,
         cover_gloss=True,
         sidebar_flat=False,
+        nav_mode="left_tiles",
+        icon_stroke=1.8,
+        icon_variant="tuner",
+        swatch=("#161b22", "#262d37", "#4fd8ff"),
+    ),
+    "pink": ThemeSpec(
+        id="pink",
+        name="Pink Notebook",
+        short="Pink",
+        tagline="Kawaii diary notebook · strawberry & heart icons, Polaroid sticker frame",
+        is_light=True,
+        glossy=True,
+        supports_mode_toggle=False,
+        mode="light",
+        titlebar_bgr=0x00F4E2FF,
+        body_family="Trebuchet MS",
+        display_family="Trebuchet MS",
+        bg_top="#fff8fb",
+        bg_bottom="#ffd9ea",
+        panel="#ffecf4",
+        edge="#e69cc0",
+        edge_light="#ffffff",
+        text="#44162c",
+        muted="#874264",
+        faint="#a86587",
+        accent="#f24495",
+        accent_deep="#c92370",
+        accent_fg="#ffffff",
+        sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #fff9fc, stop:0.84 #ffd9ea, stop:1 #f5b4d2)",
+        sidebar_border="rgba(235,145,190,140)",
+        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,244), stop:1 rgba(255,242,249,235))",
+        glass_border="#eda7c9",
+        glass_top="#ffffff",
+        console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,245), stop:0.5 rgba(255,228,241,232), stop:1 rgba(253,204,228,236))",
+        console_border="#e89bc1",
+        console_top="#ffffff",
+        minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.15 #ffe4f1, stop:0.55 #ffc9e2, stop:1 #ffe6f2)",
+        minibar_border="#eca6c8",
+        faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.2 #ffe5f1, stop:0.55 #ffc7e1, stop:1 #fff4f9)",
+        faceplate_border="#e38db7",
+        faceplate_top="#ffffff",
+        popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fff9fc, stop:1 #ffdaeb)",
+        menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fffafd, stop:1 #ffdfee)",
+        input_bg="rgba(255,255,255,240)",
+        input_border="#e69cc0",
+        input_bottom="#ffffff",
+        table_alt="rgba(242,68,149,10)",
+        table_sel="rgba(242,68,149,40)",
+        list_hover="rgba(242,68,149,18)",
+        scroll_handle="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ffc8e1, stop:0.5 #f57ab3, stop:1 #dc4c90)",
+        tooltip_bg="#fff6fa",
+        btn_rest=("#ffffff", "#ffebf4", "#fcc8e0", "#ffeaf4"),
+        btn_hover=("#ffffff", "#fff3f8", "#ffd6e9", "#fff2f8"),
+        btn_down=("#f3b0cf", "#fbc8df", "#ffe3f0", "#f8bdd8"),
+        btn_on=("#ffd0e6", "#ff6eb0", "#df2f7f", "#ff87be"),
+        btn_disabled=("#f7dce8", "#ecc8d8", "#dfb4c8", "#ebd0dc"),
+        btn_border="#e293ba",
+        btn_on_border="#ffe8f4",
+        btn_fg="#46162d",
+        btn_on_fg="#ffffff",
+        btn_gloss_alpha=185,
+        chrome_css=GLOSS.format(a="#ffffff", b="#ffe8f2", c="#fbc7e0", d="#ffe8f2"),
+        chrome_hover_css=GLOSS.format(a="#ffffff", b="#fff2f8", c="#ffd6e9", d="#fff2f8"),
+        aqua_gloss_css=GLOSS.format(a="#ffcce4", b="#ff68ad", c="#de2d7d", d="#ff84bc"),
+        aqua_hover_css=GLOSS.format(a="#ffdeee", b="#ff82bc", c="#eb3f8d", d="#ff9bc9"),
+        chip_bg=GLOSS.format(a="#ffffff", b="#ffeaf4", c="#fccde3", d="#ffedf5"),
+        header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,240), stop:1 rgba(255,212,233,180))",
+        header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,226,240,245), stop:1 rgba(255,165,210,185))",
+        map_bg="#2b1220",
+        map_grid="#4f233c",
+        tab_radius=24,
+        console_radius=34,
+        chip_radius=13,
+        show_beat_meter=True,
+        cover_reflection=0.0,
+        cover_gloss=True,
+        sidebar_flat=False,
+        nav_mode="top_bar",
+        icon_stroke=1.95,
+        icon_variant="pink",
+        swatch=("#fff8fb", "#ffcce2", "#f24495"),
     ),
     "aero": ThemeSpec(
         id="aero",
         name="Frutiger Aero",
         short="Aero",
+        tagline="2007 sky-water glass · floating 3D bubbles, translucent glass layers & aurora",
         is_light=True,
         glossy=True,
+        supports_mode_toggle=False,
+        mode="light",
         titlebar_bgr=0x00FCEFD8,
-        bg_top="#e6f9ff",
-        bg_bottom="#8cd4f5",
-        panel="#d7f2ff",
-        edge="#6eb6db",
+        body_family="Segoe UI",
+        display_family="Segoe UI Semibold",
+        bg_top="#e6faff",
+        bg_bottom="#76cdf2",
+        panel="#d7f3ff",
+        edge="#5db0db",
         edge_light="#ffffff",
-        text="#082438",
-        muted="#245778",
-        faint="#3f7394",
-        accent="#0095e8",
-        accent_deep="#006ab8",
+        text="#06253b",
+        muted="#1c567a",
+        faint="#357296",
+        accent="#0099ed",
+        accent_deep="#006cb8",
         accent_fg="#ffffff",
-        sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(242,252,255,235), stop:0.85 rgba(186,234,255,215), stop:1 rgba(130,206,242,210))",
-        sidebar_border="rgba(255,255,255,190)",
-        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,215), stop:0.48 rgba(226,248,255,185), stop:0.52 rgba(202,238,255,180), stop:1 rgba(235,251,255,205))",
-        glass_border="rgba(75,165,215,120)",
-        glass_top="rgba(255,255,255,245)",
-        console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,235), stop:0.46 rgba(212,244,255,205), stop:0.52 rgba(168,225,252,205), stop:1 rgba(222,248,255,225))",
-        console_border="rgba(48,148,205,130)",
-        console_top="rgba(255,255,255,250)",
-        minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.1 #d4f3ff, stop:0.52 #a6dffb, stop:1 #cef1ff)",
-        minibar_border="rgba(255,255,255,230)",
+        sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(242,253,255,230), stop:0.85 rgba(182,236,255,205), stop:1 rgba(120,206,245,200))",
+        sidebar_border="rgba(255,255,255,210)",
+        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,212), stop:0.46 rgba(226,249,255,168), stop:0.52 rgba(196,238,255,155), stop:1 rgba(235,252,255,192))",
+        glass_border="rgba(255,255,255,220)",
+        glass_top="rgba(255,255,255,252)",
+        console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,232), stop:0.46 rgba(210,245,255,192), stop:0.52 rgba(158,224,252,186), stop:1 rgba(220,249,255,215))",
+        console_border="rgba(255,255,255,235)",
+        console_top="rgba(255,255,255,255)",
+        minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,240), stop:0.15 rgba(214,246,255,218), stop:0.52 rgba(162,226,252,212), stop:1 rgba(206,244,255,230))",
+        minibar_border="rgba(255,255,255,240)",
         faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.18 #d8f4ff, stop:0.5 #a6dffb, stop:0.85 #ccf0ff, stop:1 #eefbff)",
         faceplate_border="#4fa8d8",
         faceplate_top="#ffffff",
-        popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f2fcff, stop:1 #c6ecff)",
-        menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f5fdff, stop:1 #cdefff)",
-        input_bg="rgba(255, 255, 255, 220)",
+        popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(246,253,255,242), stop:1 rgba(196,238,255,232))",
+        menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(248,254,255,245), stop:1 rgba(202,240,255,238))",
+        input_bg="rgba(255,255,255,218)",
         input_border="#67b6df",
         input_bottom="#ffffff",
-        table_alt="rgba(255,255,255,75)",
+        table_alt="rgba(255,255,255,78)",
         table_sel="rgba(0,155,235,45)",
-        list_hover="rgba(255,255,255,135)",
+        list_hover="rgba(255,255,255,140)",
         scroll_handle="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #b9ecff, stop:0.5 #4bb7ec, stop:1 #2292d4)",
         tooltip_bg="#f2fcff",
-        btn_rest=("#ffffff", "#dff6ff", "#a9ddf8", "#d7f4ff"),
-        btn_hover=("#ffffff", "#ecfbff", "#bbe8ff", "#e8f9ff"),
+        btn_rest=("#ffffff", "#dff7ff", "#a5ddf9", "#d8f5ff"),
+        btn_hover=("#ffffff", "#eefcff", "#bce9ff", "#e9faff"),
         btn_down=("#9ed7f5", "#bae5fb", "#d7f3ff", "#b2e2fa"),
         btn_on=("#c6fbff", "#38ccff", "#0084d6", "#39d9ff"),
         btn_disabled=("#d9f0fa", "#c2e2f2", "#a9d3e8", "#bedfed"),
         btn_border="#59aedb",
         btn_on_border="#e8fcff",
-        btn_fg="#082840",
+        btn_fg="#062840",
         btn_on_fg="#ffffff",
-        btn_gloss_alpha=195,
-        chrome_css=GLOSS.format(a="#ffffff", b="#d9f4ff", c="#a8ddf8", d="#d4f3ff"),
+        btn_gloss_alpha=210,
+        chrome_css=GLOSS.format(a="#ffffff", b="#d9f4ff", c="#a6ddf9", d="#d4f3ff"),
         chrome_hover_css=GLOSS.format(a="#ffffff", b="#e8f9ff", c="#bde8ff", d="#e4f8ff"),
         aqua_gloss_css=GLOSS.format(a="#c2fbff", b="#32c9ff", c="#0085d8", d="#38daff"),
         aqua_hover_css=GLOSS.format(a="#d8fdff", b="#55d4ff", c="#0d96e8", d="#5ae2ff"),
-        chip_bg=GLOSS.format(a="#ffffff", b="#daf5ff", c="#b4e3fa", d="#dcf6ff"),
-        header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,220), stop:1 rgba(180,232,255,140))",
-        header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(190,248,255,230), stop:1 rgba(95,205,255,140))",
-        map_bg="#0c263b",
-        map_grid="#1c496b",
+        chip_bg=GLOSS.format(a="#ffffff", b="#daf5ff", c="#b2e2fa", d="#dcf6ff"),
+        header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,220), stop:1 rgba(180,232,255,135))",
+        header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(190,248,255,235), stop:1 rgba(95,205,255,145))",
+        map_bg="#0b283f",
+        map_grid="#1b4d70",
         tab_radius=22,
         console_radius=34,
         chip_radius=13,
@@ -289,146 +726,21 @@ THEMES: dict[str, ThemeSpec] = {
         cover_reflection=0.22,
         cover_gloss=True,
         sidebar_flat=False,
-    ),
-    "kawaii": ThemeSpec(
-        id="kawaii",
-        name="Strawberry Milk (Y2K Pink)",
-        short="Pink",
-        is_light=True,
-        glossy=True,
-        titlebar_bgr=0x00F2E0FF,
-        bg_top="#fff7fb",
-        bg_bottom="#ffcce2",
-        panel="#ffe8f2",
-        edge="#e69bbd",
-        edge_light="#ffffff",
-        text="#3c1327",
-        muted="#7d3b5c",
-        faint="#9e5c7c",
-        accent="#f04393",
-        accent_deep="#cc2472",
-        accent_fg="#ffffff",
-        sidebar_grad="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #fff9fc, stop:0.84 #ffd9ea, stop:1 #f5b4d2)",
-        sidebar_border="rgba(255,255,255,200)",
-        glass_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,228), stop:0.48 rgba(255,235,245,205), stop:0.52 rgba(255,221,237,200), stop:1 rgba(255,242,248,220))",
-        glass_border="rgba(235,135,180,125)",
-        glass_top="rgba(255,255,255,248)",
-        console_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,240), stop:0.46 rgba(255,226,240,218), stop:0.52 rgba(252,196,222,218), stop:1 rgba(255,234,244,235))",
-        console_border="rgba(232,120,172,135)",
-        console_top="rgba(255,255,255,252)",
-        minibar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.1 #ffe0ee, stop:0.52 #ffc2de, stop:1 #ffe3f0)",
-        minibar_border="rgba(255,255,255,235)",
-        faceplate_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.18 #ffe3f0, stop:0.5 #ffc2de, stop:0.85 #ffdfee, stop:1 #fff5fa)",
-        faceplate_border="#e38ab4",
-        faceplate_top="#ffffff",
-        popover_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fff7fb, stop:1 #ffd6e8)",
-        menu_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #fff9fc, stop:1 #ffdbeb)",
-        input_bg="rgba(255, 255, 255, 232)",
-        input_border="#e399bc",
-        input_bottom="#ffffff",
-        table_alt="rgba(255,255,255,88)",
-        table_sel="rgba(240,67,147,42)",
-        list_hover="rgba(255,255,255,145)",
-        scroll_handle="qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ffc8e1, stop:0.5 #f57ab3, stop:1 #dc4c90)",
-        tooltip_bg="#fff5fa",
-        btn_rest=("#ffffff", "#ffe8f2", "#fbc4dd", "#ffe7f2"),
-        btn_hover=("#ffffff", "#fff1f7", "#ffd2e6", "#fff1f8"),
-        btn_down=("#f3b0cf", "#fbc8df", "#ffe3f0", "#f8bdd8"),
-        btn_on=("#ffd0e6", "#ff6eb0", "#df2f7f", "#ff87be"),
-        btn_disabled=("#f7dce8", "#ecc8d8", "#dfb4c8", "#ebd0dc"),
-        btn_border="#e08eb5",
-        btn_on_border="#ffe8f4",
-        btn_fg="#44162c",
-        btn_on_fg="#ffffff",
-        btn_gloss_alpha=200,
-        chrome_css=GLOSS.format(a="#ffffff", b="#ffe6f1", c="#fbc5de", d="#ffe6f1"),
-        chrome_hover_css=GLOSS.format(a="#ffffff", b="#fff1f7", c="#ffd3e7", d="#fff0f7"),
-        aqua_gloss_css=GLOSS.format(a="#ffcce4", b="#ff68ad", c="#de2d7d", d="#ff84bc"),
-        aqua_hover_css=GLOSS.format(a="#ffdeee", b="#ff82bc", c="#eb3f8d", d="#ff9bc9"),
-        chip_bg=GLOSS.format(a="#ffffff", b="#ffe8f2", c="#fccce2", d="#ffebf4"),
-        header_bar_bg="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,230), stop:1 rgba(255,204,228,150))",
-        header_bar_hover="qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,222,238,235), stop:1 rgba(255,152,202,155))",
-        map_bg="#24101c",
-        map_grid="#452137",
-        tab_radius=26,
-        console_radius=36,
-        chip_radius=13,
-        show_beat_meter=True,
-        cover_reflection=0.16,
-        cover_gloss=True,
-        sidebar_flat=False,
-    ),
-    "minimal": ThemeSpec(
-        id="minimal",
-        name="Clean Minimal Apple",
-        short="Minimal",
-        is_light=False,
-        glossy=False,
-        titlebar_bgr=0x00161514,
-        bg_top="#16171a",
-        bg_bottom="#0e0f11",
-        panel="#18191d",
-        edge="#2a2c31",
-        edge_light="#3e4148",
-        text="#f2f3f5",
-        muted="#9a9da5",
-        faint="#676b74",
-        accent="#0a84ff",
-        accent_deep="#0066d6",
-        accent_fg="#ffffff",
-        sidebar_grad="#121316",
-        sidebar_border="rgba(255,255,255,14)",
-        glass_bg="rgba(28,30,34,230)",
-        glass_border="rgba(255,255,255,18)",
-        glass_top="rgba(255,255,255,22)",
-        console_bg="rgba(26,28,32,235)",
-        console_border="rgba(255,255,255,20)",
-        console_top="rgba(255,255,255,28)",
-        minibar_bg="#141518",
-        minibar_border="rgba(255,255,255,18)",
-        faceplate_bg="#1a1c20",
-        faceplate_border="#34373e",
-        faceplate_top="#454952",
-        popover_bg="#1d1f24",
-        menu_bg="#1d1f24",
-        input_bg="rgba(255,255,255,12)",
-        input_border="rgba(255,255,255,20)",
-        input_bottom="rgba(255,255,255,20)",
-        table_alt="rgba(255,255,255,5)",
-        table_sel="rgba(10,132,255,48)",
-        list_hover="rgba(255,255,255,12)",
-        scroll_handle="#3a3d45",
-        tooltip_bg="#222429",
-        btn_rest=("#282a30", "#282a30", "#25272d", "#25272d"),
-        btn_hover=("#34373f", "#34373f", "#31343c", "#31343c"),
-        btn_down=("#1d1f24", "#1d1f24", "#1d1f24", "#1d1f24"),
-        btn_on=("#1b8dff", "#0a84ff", "#0a84ff", "#0074eb"),
-        btn_disabled=("#1f2126", "#1f2126", "#1f2126", "#1f2126"),
-        btn_border="rgba(255,255,255,24)",
-        btn_on_border="#4ca4ff",
-        btn_fg="#eef0f3",
-        btn_on_fg="#ffffff",
-        btn_gloss_alpha=0,
-        chrome_css="#26282e",
-        chrome_hover_css="#32353d",
-        aqua_gloss_css="#0a84ff",
-        aqua_hover_css="#2492ff",
-        chip_bg="rgba(255,255,255,14)",
-        header_bar_bg="rgba(255,255,255,8)",
-        header_bar_hover="rgba(255,255,255,18)",
-        map_bg="#0d0e11",
-        map_grid="#1e2026",
-        tab_radius=12,
-        console_radius=18,
-        chip_radius=8,
-        show_beat_meter=False,
-        cover_reflection=0.0,
-        cover_gloss=False,
-        sidebar_flat=True,
+        nav_mode="top_bar",
+        icon_stroke=1.85,
+        icon_variant="aero",
+        swatch=("#e6faff", "#8cd4f5", "#19cf8b"),
     ),
 }
 
+_LEGACY_ALIASES = {
+    "minimal": "standard_dark",
+    "liquid": "liquid_metal",
+    "kawaii": "pink",
+}
+
 _ACTIVE_THEME = "tuner"
+_ACTIVE_MODES: dict[str, str] = {"liquid_metal": "dark", "apple": "light"}
 
 BG_TOP = THEMES["tuner"].bg_top
 BG_BOTTOM = THEMES["tuner"].bg_bottom
@@ -445,42 +757,52 @@ IRIS_B = "#3fe0ff"
 LCD_BG = "#04161d"
 LCD_ON = "#6ff3ff"
 LCD_GHOST = "#0d2e38"
-
 CHROME = THEMES["tuner"].chrome_css
 CHROME_HOVER = THEMES["tuner"].chrome_hover_css
 AQUA_GLOSS = THEMES["tuner"].aqua_gloss_css
 
-
-DISPLAY = "Michroma"
-BODY = "Segoe UI"
+DISPLAY = THEMES["tuner"].display_family
+BODY = THEMES["tuner"].body_family
 FONT_DIR = Path(__file__).parent / "fonts"
 _fonts_loaded = False
 
+# Kept for backward compatibility with any external import (UI uses automatic per-theme fonts)
 FONT_PRESETS: dict[str, tuple[str, str, str]] = {
-    "hybrid": ("Crisp Hybrid (Segoe UI + Michroma)", "Segoe UI", "Michroma"),
-    "classic": ("Classic Y2K (Exo 2 + Michroma)", "Exo 2", "Michroma"),
-    "native": ("Ultra-Crisp Native (Segoe UI)", "Segoe UI", "Segoe UI Semibold"),
-    "geometric": ("Geometric (Bahnschrift)", "Bahnschrift", "Bahnschrift"),
-    "technical": ("Technical (Cascadia + Michroma)", "Cascadia Code", "Michroma"),
+    "hybrid": ("Theme Default", "Segoe UI", "Michroma"),
 }
 _ACTIVE_PRESET = "hybrid"
 
 
 def active_theme() -> ThemeSpec:
-    return THEMES.get(_ACTIVE_THEME, THEMES["tuner"])
+    tid = _ACTIVE_THEME
+    if tid == "liquid_metal":
+        return _LIQUID_LIGHT if _ACTIVE_MODES.get("liquid_metal", "dark") == "light" else _LIQUID_DARK
+    if tid == "apple":
+        return _APPLE_DARK if _ACTIVE_MODES.get("apple", "light") == "dark" else _APPLE_LIGHT
+    return THEMES.get(tid, THEMES["tuner"])
 
 
 def current_theme() -> str:
     return _ACTIVE_THEME
 
 
-def set_theme(theme_id: str) -> str:
-    """Switch active visual theme globally and sync module-level color tokens."""
+def current_theme_mode(theme_id: str | None = None) -> str:
+    tid = _LEGACY_ALIASES.get(theme_id or _ACTIVE_THEME, theme_id or _ACTIVE_THEME)
+    if tid in _ACTIVE_MODES:
+        return _ACTIVE_MODES[tid]
+    return THEMES.get(tid, THEMES["tuner"]).mode
+
+
+def set_theme(theme_id: str, mode: str | None = None) -> str:
+    """Switch active visual theme (and optional light/dark mode) and sync curated fonts & color tokens."""
     global _ACTIVE_THEME, BG_TOP, BG_BOTTOM, PANEL, EDGE, EDGE_LIGHT, TEXT, MUTED, FAINT, AQUA, AQUA_DEEP
-    global CHROME, CHROME_HOVER, AQUA_GLOSS, STYLESHEET
-    key = theme_id if theme_id in THEMES else "tuner"
+    global CHROME, CHROME_HOVER, AQUA_GLOSS, DISPLAY, BODY, STYLESHEET
+    tid = _LEGACY_ALIASES.get(theme_id, theme_id)
+    key = tid if tid in THEMES else "tuner"
     _ACTIVE_THEME = key
-    t = THEMES[key]
+    if mode in ("light", "dark") and key in _ACTIVE_MODES:
+        _ACTIVE_MODES[key] = mode
+    t = active_theme()
     BG_TOP = t.bg_top
     BG_BOTTOM = t.bg_bottom
     PANEL = t.panel
@@ -494,6 +816,8 @@ def set_theme(theme_id: str) -> str:
     CHROME = t.chrome_css
     CHROME_HOVER = t.chrome_hover_css
     AQUA_GLOSS = t.aqua_gloss_css
+    BODY = t.body_family
+    DISPLAY = t.display_family
     STYLESHEET = build_stylesheet()
     return key
 
@@ -509,15 +833,7 @@ def current_font_preset() -> str:
 
 
 def set_font_preset(preset_id: str) -> str:
-    """Switch active UI & display fonts globally with crisp anti-aliasing."""
-    global DISPLAY, BODY, _ACTIVE_PRESET, STYLESHEET
-    key = preset_id if preset_id in FONT_PRESETS else "hybrid"
-    _ACTIVE_PRESET = key
-    _, body_name, display_name = FONT_PRESETS[key]
-    BODY = body_name
-    DISPLAY = display_name
-    STYLESHEET = build_stylesheet()
-    return key
+    return _ACTIVE_PRESET
 
 
 def load_fonts():
@@ -531,11 +847,13 @@ def load_fonts():
 
 def display_font(px: int, spacing: float = 1.0) -> QFont:
     load_fonts()
+    t = active_theme()
     f = QFont()
-    f.setFamilies([DISPLAY, "Segoe UI Semibold", "Bahnschrift", "sans-serif"])
+    f.setFamilies([t.display_family, "Segoe UI Semibold", "Bahnschrift", "sans-serif"])
     f.setPixelSize(px)
-    f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
-    f.setCapitalization(QFont.AllUppercase)
+    f.setLetterSpacing(QFont.AbsoluteSpacing, spacing if t.display_family == "Michroma" else min(0.8, spacing))
+    if t.display_family == "Michroma":
+        f.setCapitalization(QFont.AllUppercase)
     return _apply_crisp_aa(f)
 
 
@@ -545,8 +863,9 @@ def lcd_font(px: int, bold: bool = True) -> QFont:
 
 def body_font(px: int, weight=QFont.Normal) -> QFont:
     load_fonts()
+    t = active_theme()
     f = QFont()
-    f.setFamilies([BODY, "Segoe UI", "Noto Sans", "sans-serif"])
+    f.setFamilies([t.body_family, "Segoe UI", "Noto Sans", "sans-serif"])
     f.setPixelSize(px)
     f.setWeight(weight)
     return _apply_crisp_aa(f)
@@ -554,51 +873,68 @@ def body_font(px: int, weight=QFont.Normal) -> QFont:
 
 def ui_font() -> QFont:
     load_fonts()
+    t = active_theme()
     f = QFont()
-    f.setFamilies([BODY, "Segoe UI", "Noto Sans", "sans-serif"])
+    f.setFamilies([t.body_family, "Segoe UI", "Noto Sans", "sans-serif"])
     f.setPointSizeF(10)
     return _apply_crisp_aa(f)
 
 
 def build_stylesheet() -> str:
-    """Generate the full QSS stylesheet for the currently active ThemeSpec and font preset."""
+    """Generate the full QSS stylesheet for the currently active ThemeSpec."""
     t = active_theme()
-    disp = f'"{DISPLAY}", "Segoe UI Semibold", sans-serif'
-    body = f'"{BODY}", "Segoe UI", sans-serif'
-    slider_groove_bg = "rgba(0, 0, 0, 42)" if t.is_light else "rgba(4, 7, 11, 200)"
-    slider_groove_bd = "rgba(255, 255, 255, 190)" if t.is_light else "rgba(255, 255, 255, 24)"
-    tab_bd = t.edge if t.is_light else "#38414e"
-    tab_top = "#ffffff" if t.is_light else ("rgba(255,255,255,24)" if not t.glossy else "#7c8898")
+    disp = f'"{t.display_family}", "Segoe UI Semibold", sans-serif'
+    body = f'"{t.body_family}", "Segoe UI", sans-serif'
+    slider_groove_bg = "rgba(0,0,0,42)" if t.is_light else "rgba(4,7,11,200)"
+    slider_groove_bd = "rgba(255,255,255,190)" if t.is_light else "rgba(255,255,255,24)"
+    tab_bd = t.edge if t.is_light else ("#3f464e" if not t.glossy else "#38414e")
+    tab_top = "#ffffff" if (t.is_light and t.glossy) else (t.edge if not t.glossy else "#7c8898")
     tab_on_bd = t.btn_on_border
     tab_on_top = "#ffffff" if t.glossy else t.btn_on_border
     ghost_hover_bg = "rgba(255,255,255,145)" if t.is_light else "rgba(255,255,255,14)"
     ghost_hover_bd = t.edge if t.is_light else "rgba(255,255,255,26)"
     hdr_sep = "rgba(0,0,0,22)" if t.is_light else "rgba(255,255,255,18)"
-    side_tab_rest = (
-        f"background: transparent; border: 1px solid transparent; border-radius: {t.tab_radius}px;"
-        if t.sidebar_flat
-        else f"background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top}; border-radius: {t.tab_radius}px;"
-    )
-    side_tab_hover = (
-        f"background: rgba(255,255,255,14); border-color: rgba(255,255,255,16); color: {t.text};"
-        if t.sidebar_flat
-        else f"background: {t.chrome_hover_css}; color: {t.text}; border-top-color: {tab_on_top};"
-    )
-    seg_rad = 9 if not t.glossy else 15
-    card_rad = 14 if not t.glossy else 20
+    seg_rad = 6 if not t.glossy else (15 if t.id != "apple" else 9)
+    card_rad = 10 if not t.glossy else (26 if t.id == "liquid_metal" else 20)
+    top_tab_rad = 18 if t.id in ("liquid_metal", "aero", "pink") else 8
+    mac_hover_bg = "rgba(0,0,0,12)" if t.is_light else "rgba(255,255,255,14)"
+
+    # On Liquid Metal dark studio mode, page titles sitting directly on dark studio backdrop need light ink!
+    page_title_col = "#eef3f9" if (t.id == "liquid_metal" and t.mode == "dark") else t.text
+    page_sub_col = "#c2ccd8" if (t.id == "liquid_metal" and t.mode == "dark") else t.muted
+    page_faint_col = "#9ca8b8" if (t.id == "liquid_metal" and t.mode == "dark") else t.faint
+
     return f"""
 * {{ outline: none; }}
 QWidget {{ color: {t.text}; background: transparent; selection-background-color: {t.accent_deep}; selection-color: white; }}
 #Root {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.bg_top}, stop:1 {t.bg_bottom}); }}
-QToolTip {{ background: {t.tooltip_bg}; color: {t.text}; border: 1px solid {t.edge_light}; padding: 5px 9px; border-radius: 9px; font-size: 11px; }}
+QToolTip {{ background: {t.tooltip_bg}; color: {t.text}; border: 1px solid {t.edge}; padding: 5px 9px; border-radius: 8px; font-size: 11px; }}
 
 #Sidebar {{ background: {t.sidebar_grad}; border-right: 1px solid {t.sidebar_border}; }}
-#Brand {{ font-family: {disp}; font-size: 12px; letter-spacing: 2px; color: {t.text}; }}
-#BrandSub {{ font-family: {disp}; font-size: 7px; letter-spacing: 1px; color: {t.accent}; }}
-QToolButton#SideTab {{ {side_tab_rest}
+#TopNavBar {{ background: {t.minibar_bg}; border-bottom: 1px solid {t.sidebar_border}; }}
+#Brand {{ font-family: {disp}; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; color: {t.text}; }}
+#BrandSub {{ font-family: {disp}; font-size: 7px; letter-spacing: 0.3px; color: {t.accent}; }}
+
+QToolButton#SideTab {{ background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top}; border-radius: {t.tab_radius}px;
     color: {t.muted}; font-family: {body}; font-size: 9px; font-weight: 700; letter-spacing: 1px; padding: 8px 2px 6px 2px; }}
-QToolButton#SideTab:hover {{ {side_tab_hover} }}
+QToolButton#SideTab:hover {{ background: {t.chrome_hover_css}; color: {t.text}; border-top-color: {tab_on_top}; }}
 QToolButton#SideTab:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {tab_on_bd}; border-top-color: {tab_on_top}; }}
+
+QToolButton#TopNavTab {{ background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top};
+    border-radius: {top_tab_rad}px; color: {t.muted}; font-family: {body}; font-size: 12px; font-weight: 600;
+    padding: 0 15px; min-height: 36px; max-height: 36px; }}
+QToolButton#TopNavTab:hover {{ background: {t.chrome_hover_css}; color: {t.text}; border-top-color: {tab_on_top}; }}
+QToolButton#TopNavTab:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {tab_on_bd}; border-top-color: {tab_on_top}; font-weight: 700; }}
+
+QToolButton#AppleTextTab {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
+    color: {t.text}; font-family: {body}; font-size: 13px; font-weight: 500; padding: 5px 12px; min-height: 28px; }}
+QToolButton#AppleTextTab:hover {{ background: {mac_hover_bg}; }}
+QToolButton#AppleTextTab:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {tab_on_bd}; font-weight: 600; }}
+
+QToolButton#MacSideTab {{ background: transparent; border: none; border-radius: {t.tab_radius}px;
+    color: {t.muted}; font-family: {body}; font-size: 13px; font-weight: 500; padding: 8px 12px; text-align: left; }}
+QToolButton#MacSideTab:hover {{ background: {mac_hover_bg}; color: {t.text}; }}
+QToolButton#MacSideTab:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; font-weight: 600; }}
 
 QPushButton#Seg {{ background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top}; border-radius: 0px;
     color: {t.muted}; font-family: {body}; font-size: 11px; font-weight: 600; min-height: 30px; max-height: 30px; padding: 0 15px; }}
@@ -622,14 +958,22 @@ QLineEdit {{ background: {t.input_bg}; border: 1px solid {t.input_border}; borde
     color: {t.text}; selection-background-color: {t.accent_deep}; }}
 QLineEdit:focus {{ border-color: {t.accent}; }}
 
-#Title {{ font-family: {body}; font-size: 24px; font-weight: 600; color: {t.text}; }}
-#Sub {{ color: {t.muted}; font-size: 13px; }}
-#Faint {{ color: {t.faint}; font-size: 11px; }}
-#Section {{ color: {t.accent}; font-family: {disp}; font-size: 8px; letter-spacing: 2px; }}
-#Crumb {{ color: {t.muted}; font-family: {body}; font-size: 13px; font-weight: 600; }}
+#Title {{ font-family: {body}; font-size: 24px; font-weight: 600; color: {page_title_col}; }}
+#Sub {{ color: {page_sub_col}; font-size: 13px; }}
+#Faint {{ color: {page_faint_col}; font-size: 11px; }}
+#Glass #Title, #WelcomeCard #Title, #Popover #Title {{ color: {t.text}; }}
+#Glass #Sub, #WelcomeCard #Sub, #Popover #Sub {{ color: {t.muted}; }}
+#Glass #Faint, #TopNavBar #Faint, #MiniBar #Faint {{ color: {t.muted}; }}
+#Section {{ color: {t.accent}; font-family: {disp}; font-size: 9px; font-weight: 700; letter-spacing: 1px; }}
+#Crumb {{ color: {page_sub_col}; font-family: {body}; font-size: 13px; font-weight: 600; }}
 
 #Glass {{ background: {t.glass_bg}; border: 1px solid {t.glass_border}; border-top-color: {t.glass_top}; border-radius: {card_rad}px; }}
+#AeroStageCard {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,200), stop:0.46 rgba(226,249,255,155), stop:1 rgba(196,238,255,155));
+    border: 1.5px solid rgba(255,255,255,235); border-radius: 26px; }}
+#PinkNotebookCard {{ background: rgba(255,255,255,244); border: 2px solid #f2b4d3; border-radius: 24px; }}
+#AppleCard {{ background: {t.glass_bg}; border: 1px solid {t.glass_border}; border-radius: 18px; }}
 #Console {{ background: {t.console_bg}; border: 1px solid {t.console_border}; border-top-color: {t.console_top}; border-radius: {t.console_radius}px; }}
+#FlatConsole {{ background: {t.console_bg}; border: none; border-top: 1px solid {t.console_border}; border-radius: 0px; }}
 #Popover {{ background: {t.popover_bg}; border: 1px solid {t.edge_light}; border-top-color: {tab_on_top}; border-radius: {card_rad}px; }}
 #MiniBar {{ background: {t.minibar_bg}; border-top: 1px solid {t.minibar_border}; }}
 
@@ -645,8 +989,8 @@ QListWidget::item:hover {{ background: {t.list_hover}; color: {t.text}; }}
 #Legend::item {{ padding: 6px 10px; font-weight: 600; }}
 QListWidget::item:selected {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; font-weight: 700; }}
 
-QMenu {{ background: {t.menu_bg}; border: 1px solid {t.edge}; border-top-color: {tab_on_top}; border-radius: {card_rad - 4}px; padding: 6px; }}
-QMenu::item {{ padding: 7px 26px 7px 12px; border-radius: {max(6, t.chip_radius - 4)}px; background: transparent; font-size: 12px; color: {t.text}; }}
+QMenu {{ background: {t.menu_bg}; border: 1px solid {t.edge}; border-top-color: {tab_on_top}; border-radius: {max(8, card_rad - 6)}px; padding: 6px; }}
+QMenu::item {{ padding: 7px 26px 7px 12px; border-radius: {max(5, t.chip_radius - 4)}px; background: transparent; font-size: 12px; color: {t.text}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::item:selected {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; }}
 QMenu::separator {{ height: 1px; background: {hdr_sep}; margin: 5px 8px; }}
@@ -666,7 +1010,7 @@ QSplitter::handle {{ background: transparent; }}
 QInputDialog, QMessageBox {{ background: {t.panel}; color: {t.text}; }}
 
 QPushButton#DbBadge {{ background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top};
-    border-radius: {min(16, t.tab_radius)}px; color: {t.muted}; font-family: {body}; font-size: 10px; font-weight: 600; padding: 6px 6px; text-align: center; }}
+    border-radius: {min(14, t.tab_radius)}px; color: {t.muted}; font-family: {body}; font-size: 11px; font-weight: 600; padding: 6px 8px; text-align: center; }}
 QPushButton#DbBadge:hover {{ background: {t.chrome_hover_css}; border-color: {t.accent}; color: {t.text}; }}
 
 QPushButton#SubTab {{ background: {t.chrome_css}; border: 1px solid {tab_bd}; border-top-color: {tab_top}; border-radius: {t.chip_radius}px;
@@ -681,7 +1025,7 @@ QPushButton#MiniChip:pressed {{ background: {t.panel}; }}
 QPushButton#MiniChip:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {tab_on_bd}; border-top-color: {tab_on_top}; font-weight: 700; }}
 
 QPushButton#GhostPill {{ background: transparent; border: 1px solid transparent; border-radius: {t.chip_radius}px;
-    color: {t.muted}; font-family: {body}; font-size: 11px; font-weight: 600; min-height: 26px; max-height: 26px; padding: 0 12px; }}
+    color: {page_sub_col}; font-family: {body}; font-size: 11px; font-weight: 600; min-height: 26px; max-height: 26px; padding: 0 12px; }}
 QPushButton#GhostPill:hover {{ background: {ghost_hover_bg}; border-color: {ghost_hover_bd}; color: {t.text}; }}
 QPushButton#GhostPill:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {tab_on_bd}; border-top-color: {tab_on_top}; font-weight: 700; }}
 
@@ -712,12 +1056,14 @@ class Y2KStyle(QProxyStyle):
             target.setAttribute(Qt.WA_TranslucentBackground)
         return super().polish(target)
 
+
 _SOLID = 'fill="currentColor" stroke="currentColor" stroke-width="2.2"'
 
 _ICONS = {
     "albums": '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.4"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2.4"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.4"/><rect x="13" y="13" width="7.5" height="7.5" rx="2.4"/>',
     "player": '<circle cx="12" cy="12" r="8.8"/><circle cx="12" cy="12" r="2.8"/><path d="M12 3.2a8.8 8.8 0 0 1 8.8 8.8"/>',
     "playlists": '<path d="M4.5 6.5h10M4.5 11.5h10M4.5 16.5h6.5"/><circle cx="17.4" cy="17.4" r="2.4"/><path d="M19.8 17.4V8.2l-2.6.9"/>',
+    "settings": '<circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.2M12 18.6v2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M3.2 12h2.2M18.6 12h2.2M5.8 18.2l1.6-1.6M16.6 7.4l1.6-1.6"/>',
     "play": f'<path d="M8.2 5.6v12.8c0 .9 1 1.4 1.7.9l9.4-6.4c.6-.4.6-1.4 0-1.8L9.9 4.7c-.7-.5-1.7 0-1.7.9z" {_SOLID}/>',
     "pause": f'<rect x="6.6" y="5.2" width="3.4" height="13.6" rx="1.7" {_SOLID}/><rect x="14" y="5.2" width="3.4" height="13.6" rx="1.7" {_SOLID}/>',
     "prev": f'<path d="M17.6 6.6v10.8c0 .8-.9 1.3-1.6.8l-7.4-5.4c-.6-.4-.6-1.2 0-1.6L16 5.8c.7-.5 1.6 0 1.6.8z" {_SOLID}/><rect x="6" y="6" width="1.8" height="12" rx=".9" {_SOLID}/>',
@@ -740,6 +1086,7 @@ _ICONS = {
     "folder": '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
     "heart": '<path d="M12 19.4s-6.8-4.4-8.4-8.2C2.3 8.1 4.4 5 7.5 5c1.9 0 3.4 1 4.5 2.4C13.1 6 14.6 5 16.5 5c3.1 0 5.2 3.1 3.9 6.2-1.6 3.8-8.4 8.2-8.4 8.2z"/>',
     "heart_filled": f'<path d="M12 19.4s-6.8-4.4-8.4-8.2C2.3 8.1 4.4 5 7.5 5c1.9 0 3.4 1 4.5 2.4C13.1 6 14.6 5 16.5 5c3.1 0 5.2 3.1 3.9 6.2-1.6 3.8-8.4 8.2-8.4 8.2z" {_SOLID}/>',
+    "strawberry": '<path d="M12 20.5c-4.2-1.2-6.8-5.4-6.8-9.2 0-2.6 1.8-4.3 4.1-4.3 1.2 0 2.1.4 2.7 1 .6-.6 1.5-1 2.7-1 2.3 0 4.1 1.7 4.1 4.3 0 3.8-2.6 8-6.8 9.2z" fill="#ff5a96" stroke="#c82368" stroke-width="1.5"/><path d="M8.5 7.2c1.2-1.8 2.5-2.6 3.5-2.8 1 .2 2.3 1 3.5 2.8M12 4.2V2.6" stroke="#3db86a" stroke-width="2" fill="none"/><circle cx="9.6" cy="11.2" r=".7" fill="#fff3f8" stroke="none"/><circle cx="14.4" cy="11.2" r=".7" fill="#fff3f8" stroke="none"/><circle cx="12" cy="14.4" r=".7" fill="#fff3f8" stroke="none"/><circle cx="10.2" cy="16.4" r=".6" fill="#fff3f8" stroke="none"/><circle cx="13.8" cy="16.4" r=".6" fill="#fff3f8" stroke="none"/>',
     "repeat": '<path d="M17 4.5 20 7.5 17 10.5"/><path d="M4 11.5V9.5a2 2 0 0 1 2-2h14"/><path d="M7 19.5 4 16.5 7 13.5"/><path d="M20 12.5v2a2 2 0 0 1-2 2H4"/>',
     "repeat_one": '<path d="M17 4.5 20 7.5 17 10.5"/><path d="M4 11.5V9.5a2 2 0 0 1 2-2h14"/><path d="M7 19.5 4 16.5 7 13.5"/><path d="M20 12.5v2a2 2 0 0 1-2 2H4"/><path d="M11.4 10.5h1.2v4.2"/>',
     "reset": '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>',
@@ -760,6 +1107,15 @@ _ICONS = {
     "more": '<circle cx="6" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18" cy="12" r="1.6" fill="currentColor"/>',
 }
 
+# Kawaii Pink custom strawberry & heart icon overrides!
+_PINK_ICONS = {
+    "player": _ICONS["strawberry"],
+    "dj": _ICONS["strawberry"],
+    "albums": '<path d="M12 19.2s-6.4-4.1-7.9-7.7C2.9 8.6 4.8 5.6 7.7 5.6c1.8 0 3.2.9 4.3 2.2 1.1-1.3 2.5-2.2 4.3-2.2 2.9 0 4.8 3 3.6 5.9-1.5 3.6-7.9 7.7-7.9 7.7z"/><circle cx="9.2" cy="10.2" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.8" cy="10.2" r="1.2" fill="currentColor" stroke="none"/>',
+    "playlists": '<path d="M4.5 6.5h9M4.5 11.5h8.5M4.5 16.5h6"/><path d="M17.5 18.8s-3.3-2.1-4.1-4c-.6-1.5.3-3 1.8-3 .9 0 1.6.5 2.3 1.1.7-.6 1.4-1.1 2.3-1.1 1.5 0 2.4 1.5 1.8 3-.8 1.9-4.1 4-4.1 4z" fill="currentColor"/>',
+    "sparkle": '<path d="M12 3.5l2 5.2 5.2 2-5.2 2-2 5.2-2-5.2-5.2-2 5.2-2z" fill="currentColor"/>',
+}
+
 
 def _screen_ratio() -> float:
     app = QGuiApplication.instance()
@@ -767,10 +1123,13 @@ def _screen_ratio() -> float:
     return max(1.0, screen.devicePixelRatio()) if screen else 2.0
 
 
-@lru_cache(maxsize=512)
-def _render_icon(name: str, colour: str, size: int, ratio: float) -> QPixmap:
+@lru_cache(maxsize=1024)
+def _render_icon(name: str, colour: str, size: int, ratio: float, stroke: float = 1.8, variant: str = "tuner") -> QPixmap:
+    glyph = _PINK_ICONS.get(name, _ICONS[name]) if variant == "pink" else _ICONS[name]
+    join = "miter" if variant == "liquid" else "round"
+    cap = "square" if variant == "liquid" else "round"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{colour}" '
-           f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{_ICONS[name]}</svg>').replace("currentColor", colour)
+           f'stroke-width="{stroke}" stroke-linecap="{cap}" stroke-linejoin="{join}">{glyph}</svg>').replace("currentColor", colour)
     px = QPixmap(round(size * ratio), round(size * ratio))
     px.fill(Qt.transparent)
     p = QPainter(px)
@@ -781,14 +1140,19 @@ def _render_icon(name: str, colour: str, size: int, ratio: float) -> QPixmap:
     return px
 
 
-def icon_pixmap(name: str, colour: str = TEXT, size: int = 18, ratio: float | None = None) -> QPixmap:
-    return _render_icon(name, colour, size, round(ratio or _screen_ratio(), 2))
+def icon_pixmap(name: str, colour: str | None = None, size: int = 18, ratio: float | None = None) -> QPixmap:
+    t = active_theme()
+    col = colour or (APPLE_ICON_COLORS.get(name, t.text) if t.icon_variant == "apple" else t.text)
+    return _render_icon(name, col, size, round(ratio or _screen_ratio(), 2), t.icon_stroke, t.icon_variant)
 
 
-def icon(name: str, colour: str = TEXT, checked: str | None = None, size: int = 18) -> QIcon:
+def icon(name: str, colour: str | None = None, checked: str | None = None, size: int = 18) -> QIcon:
+    t = active_theme()
+    off_col = colour if colour is not None else (APPLE_ICON_COLORS.get(name, t.text) if t.icon_variant == "apple" else t.text)
+    on_col = checked or off_col
     ic = QIcon()
-    ic.addPixmap(icon_pixmap(name, colour, size), QIcon.Normal, QIcon.Off)
-    ic.addPixmap(icon_pixmap(name, checked or colour, size), QIcon.Normal, QIcon.On)
+    ic.addPixmap(icon_pixmap(name, off_col, size), QIcon.Normal, QIcon.Off)
+    ic.addPixmap(icon_pixmap(name, on_col, size), QIcon.Normal, QIcon.On)
     return ic
 
 

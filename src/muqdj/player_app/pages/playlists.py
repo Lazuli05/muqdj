@@ -158,12 +158,14 @@ class PlaylistsPage(QWidget):
         row.setSpacing(8)
         play = BlobButton("play", 38, "Play")
         shuf = BlobButton("shuffle", 38, "Shuffle")
-        dj = BlobButton("dj", 38, "DJ")
         play.clicked.connect(lambda: self.pl and state.play_list(self.pl.track_ids, mode="playlist"))
         shuf.clicked.connect(lambda: self.pl and state.play_list(self.pl.track_ids, shuffle=True, mode="playlist"))
-        dj.clicked.connect(lambda: self.pl and self.pl.track_ids and state.start_dj_from(self.pl.track_ids, True))
-        for b in (play, shuf, dj):
-            row.addWidget(b)
+        row.addWidget(play)
+        row.addWidget(shuf)
+        if state.dj_enabled:
+            dj = BlobButton("dj", 38, "DJ")
+            dj.clicked.connect(lambda: self.pl and self.pl.track_ids and state.start_dj_from(self.pl.track_ids, True))
+            row.addWidget(dj)
         row.addStretch(1)
         info.addLayout(row)
 
@@ -216,7 +218,8 @@ class PlaylistsPage(QWidget):
 
     def _more_menu(self):
         m = QMenu(self)
-        m.addAction(theme.icon("dj", theme.AQUA), "Create Vibe Playlist from Current Track…", self._save_vibe_playlist)
+        if self.state.dj_enabled:
+            m.addAction(theme.icon("dj", theme.AQUA), "Create Vibe Playlist from Current Track…", self._save_vibe_playlist)
         m.addAction(theme.icon("import_m3u"), "Import M3U / M3U8 Playlist…", self._import_m3u)
         m.exec(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
 
@@ -239,8 +242,9 @@ class PlaylistsPage(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         users = [p for p in self.state.playlists if p.kind == "user"]
-        genres = [p for p in self.state.playlists if p.kind == "genre"]
-        for title, group, icon in (("MY PLAYLISTS", users, "playlists"), ("AUTO GENRES", genres, "sparkle")):
+        genres = [p for p in self.state.playlists if p.kind == "genre"] if self.state.dj_enabled else []
+        groups = (("MY PLAYLISTS", users, "playlists"), ("AUTO GENRES", genres, "sparkle")) if self.state.dj_enabled else (("MY PLAYLISTS", users, "playlists"),)
+        for title, group, icon in groups:
             head = QListWidgetItem(title)
             head.setFlags(Qt.NoItemFlags)
             head.setForeground(QColor(theme.AQUA))

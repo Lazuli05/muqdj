@@ -145,23 +145,23 @@ class EncoderPage(QWidget):
 
         row = QHBoxLayout()
         row.setSpacing(10)
-        self.open_btn = QPushButton("OPEN ENCODER")
+        self.open_btn = QPushButton("Open Encoder")
         self.open_btn.setObjectName("PillAqua")
-        self.open_btn.setIcon(theme.icon("encode", "#03202c", size=16))
+        self.open_btn.setIcon(theme.icon("encode", theme.active_theme().accent_fg, size=16))
         self.open_btn.setCursor(Qt.PointingHandCursor)
         self.open_btn.clicked.connect(self.open_encoder)
 
-        self.open_db_btn = QPushButton("OPEN .DB…")
+        self.open_db_btn = QPushButton("Open .db…")
         self.open_db_btn.setObjectName("Pill")
         self.open_db_btn.setCursor(Qt.PointingHandCursor)
         self.open_db_btn.clicked.connect(self._open_db)
 
-        self.reload_btn = QPushButton("RELOAD LIBRARY")
+        self.reload_btn = QPushButton("Reload Library")
         self.reload_btn.setObjectName("Pill")
         self.reload_btn.setCursor(Qt.PointingHandCursor)
         self.reload_btn.clicked.connect(self.reload)
 
-        locate = QPushButton("LOCATE ENCODER…")
+        locate = QPushButton("Locate Encoder…")
         locate.setObjectName("Pill")
         locate.setCursor(Qt.PointingHandCursor)
         locate.clicked.connect(self._locate)

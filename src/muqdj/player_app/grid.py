@@ -72,14 +72,28 @@ class TileDelegate(QStyledItemDelegate):
         g = self.view.gridSize()
         return g if g.isValid() else QSize(self.view.min_tile, self.view.min_tile + 34)
 
+    def _draw_soft_shadow(self, p: QPainter, rect: QRectF, rad: float, base_col: QColor, lift: float = 0.0):
+        """Multi-pass feathered rounded drop shadow that never clips to a harsh rectangle."""
+        p.save()
+        p.setPen(Qt.NoPen)
+        for step, expand, dy, mult in (
+            (0, 5.0 + 2.0 * lift, 5.0 + 2.0 * lift, 0.25),
+            (1, 3.0 + 1.5 * lift, 3.5 + 1.5 * lift, 0.45),
+            (2, 1.2 + 0.8 * lift, 2.0 + 1.0 * lift, 0.70),
+        ):
+            c = QColor(base_col)
+            c.setAlpha(int(base_col.alpha() * mult))
+            sp = QPainterPath()
+            sp.addRoundedRect(rect.adjusted(-expand, -expand * 0.4 + dy, expand, expand * 0.6 + dy), rad + expand * 0.4, rad + expand * 0.4)
+            p.fillPath(sp, c)
+        p.restore()
+
     def paint(self, p: QPainter, option, index):
         tile: Tile = index.data(Qt.UserRole)
         if tile is None:
             return
+        t = theme.active_theme()
         r = QRectF(option.rect)
-        pad = 14
-        side = max(10.0, r.width() - pad * 2)
-        cover = QRectF(r.left() + pad, r.top() + pad, side, side)
         tx, ty, hx, hy, amt = self.view.tilt_of(index.row())
         hovered = bool(option.state & QStyle.State_MouseOver)
         selected = bool(option.state & QStyle.State_Selected)
@@ -87,19 +101,87 @@ class TileDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.TextAntialiasing)
 
-        sh = QRadialGradient(QPointF(cover.center().x(), cover.bottom() + 4), side * 0.55)
-        sh.setColorAt(0, QColor(0, 0, 0, 120 + int(60 * amt)))
-        sh.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(cover.left() - 10, cover.bottom() - side * 0.25, side + 20, side * 0.45), sh)
+        # Framed card themes (Pink Polaroid sticker, Frutiger Aero Glass Tile, Liquid Metal 3D Chrome Frame)
+        framed = t.id in ("pink", "aero", "liquid_metal")
+        if framed:
+            card = r.adjusted(7, 8, -7, -7)
+            card_rad = 20.0 if t.id == "pink" else (20.0 if t.id == "liquid_metal" else 16.0)
+            sh_col = (
+                QColor(215, 110, 160, 38)
+                if t.id == "pink"
+                else (QColor(18, 108, 168, 34) if t.id == "aero" else QColor(0, 0, 0, 52 if t.mode == "dark" else 36))
+            )
+            self._draw_soft_shadow(p, card, card_rad, sh_col, amt)
 
+            cp = QPainterPath()
+            cp.addRoundedRect(card, card_rad, card_rad)
+            if t.id == "pink":
+                cg = QLinearGradient(card.topLeft(), card.bottomLeft())
+                cg.setColorAt(0.0, QColor(255, 255, 255, 248))
+                cg.setColorAt(1.0, QColor(255, 244, 250, 242))
+                p.fillPath(cp, cg)
+                p.setPen(QPen(QColor(t.accent if (hovered or selected) else "#f2b7d4"), 1.6 if hovered else 1.3))
+                p.drawPath(cp)
+                # Tiny pastel pink masking-tape accent on top center of Polaroid sticker
+                tape = QRectF(card.center().x() - 22, card.top() - 4, 44, 9)
+                tp = QPainterPath()
+                tp.addRoundedRect(tape, 3, 3)
+                p.fillPath(tp, QColor(255, 178, 214, 195))
+            elif t.id == "aero":
+                cg = QLinearGradient(card.topLeft(), card.bottomLeft())
+                cg.setColorAt(0.0, QColor(255, 255, 255, 215))
+                cg.setColorAt(0.48, QColor(230, 250, 255, 172))
+                cg.setColorAt(1.0, QColor(198, 238, 255, 180))
+                p.fillPath(cp, cg)
+                p.setPen(QPen(QColor(t.accent if (hovered or selected) else "#ffffff"), 1.6 if hovered else 1.4))
+                p.drawPath(cp)
+            else:  # liquid_metal — thick 3D rounded brushed liquid-silver housing
+                cg = QLinearGradient(card.topLeft(), card.bottomLeft())
+                cg.setColorAt(0.0, QColor("#ffffff"))
+                cg.setColorAt(0.22, QColor("#dce3ec"))
+                cg.setColorAt(0.50, QColor("#b6c2d1"))
+                cg.setColorAt(0.84, QColor("#d2dbe6"))
+                cg.setColorAt(1.0, QColor("#eff4fa"))
+                p.fillPath(cp, cg)
+                p.setPen(QPen(QColor(t.accent if (hovered or selected) else "#6b7788"), 1.8 if hovered else 1.3))
+                p.drawPath(cp)
+                inner = QPainterPath()
+                inner.addRoundedRect(card.adjusted(1.5, 1.5, -1.5, -1.5), card_rad - 1.5, card_rad - 1.5)
+                p.setPen(QPen(QColor(255, 255, 255, 180), 1.1))
+                p.drawPath(inner)
+
+            inset = 11.0
+            side = max(10.0, min(card.width() - inset * 2, card.height() - inset * 2 - 42))
+            cx0 = card.left() + (card.width() - side) / 2.0
+            cover = QRectF(cx0, card.top() + inset, side, side)
+            text_left = card.left() + inset
+            text_w = card.width() - inset * 2
+            text_top = cover.bottom() + 8
+        else:
+            pad = 14.0
+            side = max(10.0, r.width() - pad * 2)
+            cover = QRectF(r.left() + pad, r.top() + pad, side, side)
+            sh_col = (
+                QColor(0, 0, 0, 32 if t.is_light else 64)
+                if t.id == "apple"
+                else QColor(0, 0, 0, 26 if t.is_light else (48 if not t.glossy else 68))
+            )
+            self._draw_soft_shadow(p, cover, 10.0, sh_col, amt)
+            text_left = r.left() + pad
+            text_w = side
+            text_top = cover.bottom() + 11
+
+        p.save()
         c = cover.center()
         if amt > 0.002:
+            deg = 6.0 if not t.glossy else TILT_DEG
             tr = QTransform()
             tr.translate(c.x(), c.y())
-            tr.rotate(tx * TILT_DEG, Qt.YAxis, 1200)
-            tr.rotate(-ty * TILT_DEG, Qt.XAxis, 1200)
-            s = 1 + LIFT * amt
+            tr.rotate(tx * deg, Qt.YAxis, 1400)
+            tr.rotate(-ty * deg, Qt.XAxis, 1400)
+            s = 1 + (0.02 if not t.glossy else LIFT) * amt
             tr.scale(s, s)
             tr.translate(-c.x(), -c.y())
             p.setTransform(tr, True)
@@ -122,54 +204,71 @@ class TileDelegate(QStyledItemDelegate):
         img = self._image(albums[0]) if albums else placeholder_cover(tile.title, 300, tile.title)
         path = self._draw_cover(p, front, img)
 
-        if amt > 0.01:
+        if amt > 0.01 and t.cover_gloss:
             hl = QRadialGradient(
                 QPointF(front.left() + (hx + 1) / 2 * front.width(), front.top() + (hy + 1) / 2 * front.height()),
                 side * 0.75,
             )
-            hl.setColorAt(0, QColor(255, 255, 255, int(90 * amt)))
-            hl.setColorAt(0.5, QColor(255, 255, 255, int(18 * amt)))
+            hl.setColorAt(0, QColor(255, 255, 255, int(85 * amt)))
+            hl.setColorAt(0.5, QColor(255, 255, 255, int(16 * amt)))
             hl.setColorAt(1, QColor(255, 255, 255, 0))
             p.fillPath(path, hl)
-        if hovered or selected:
-            p.setPen(QPen(QColor(theme.AQUA), 2 if selected else 1.4))
+        if (hovered or selected) and not framed:
+            p.setPen(QPen(QColor(t.accent), 2 if selected else 1.4))
             p.drawPath(path)
         p.restore()
 
-        p.save()
-        f = QFont(option.font)
-        f.setWeight(QFont.Bold)
-        f.setPixelSize(13)
+        # Crisp theme-consistent album title & artist
+        f = theme.body_font(13, QFont.DemiBold)
         p.setFont(f)
-        text_r = QRectF(r.left() + pad, cover.bottom() + 12, side, 18)
-        p.setPen(QColor(theme.AQUA if hovered else theme.TEXT))
-        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(tile.title, Qt.ElideRight, int(side)))
-        f.setWeight(QFont.Normal)
-        f.setPixelSize(12)
+        text_r = QRectF(text_left, text_top, text_w, 18)
+        p.setPen(QColor(t.accent if hovered else t.text))
+        title_txt = p.fontMetrics().elidedText(tile.title, Qt.ElideRight, int(text_w - (18 if (t.id == "pink" and hovered) else 0)))
+        p.drawText(text_r, Qt.AlignLeft | Qt.AlignVCenter, title_txt)
+        if t.id == "pink" and hovered:
+            pm = theme.icon_pixmap("strawberry", t.accent, 15)
+            p.drawPixmap(QPointF(text_r.right() - 15, text_r.center().y() - 7.5), pm)
+        f = theme.body_font(11)
         p.setFont(f)
-        p.setPen(QColor(theme.MUTED))
+        p.setPen(QColor(t.muted))
         p.drawText(
             text_r.translated(0, 18),
             Qt.AlignLeft | Qt.AlignVCenter,
-            p.fontMetrics().elidedText(tile.subtitle, Qt.ElideRight, int(side)),
+            p.fontMetrics().elidedText(tile.subtitle, Qt.ElideRight, int(text_w)),
         )
         p.restore()
 
     def _draw_cover(self, p: QPainter, rect: QRectF, img: QImage, dim: bool = False) -> QPainterPath:
+        t = theme.active_theme()
+        rad = 12.0 if t.id == "pink" else (14.0 if t.id == "liquid_metal" else (8.0 if not t.glossy else 10.0))
         path = QPainterPath()
-        path.addRoundedRect(rect, 10, 10)
+        path.addRoundedRect(rect, rad, rad)
         p.save()
         p.setClipPath(path)
         p.drawImage(rect, img)
         if dim:
-            p.fillRect(rect, QColor(0, 0, 0, 90))
-        gloss = QRectF(rect.left(), rect.top(), rect.width(), rect.height() * 0.5)
-        g = QLinearGradient(gloss.topLeft(), gloss.bottomLeft())
-        g.setColorAt(0, QColor(255, 255, 255, 46))
-        g.setColorAt(1, QColor(255, 255, 255, 0))
-        p.fillRect(gloss, g)
+            p.fillRect(rect, QColor(0, 0, 0, 85))
+        if t.cover_gloss:
+            if t.id == "aero":
+                gloss = QPainterPath()
+                gloss.moveTo(rect.left(), rect.top())
+                gloss.lineTo(rect.right(), rect.top())
+                gloss.lineTo(rect.right(), rect.top() + rect.height() * 0.44)
+                gloss.quadTo(rect.center().x(), rect.top() + rect.height() * 0.58, rect.left(), rect.top() + rect.height() * 0.44)
+                gloss.closeSubpath()
+                g = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + rect.height() * 0.58))
+                g.setColorAt(0, QColor(255, 255, 255, 100))
+                g.setColorAt(1, QColor(255, 255, 255, 8))
+                p.fillPath(gloss, g)
+            else:
+                gloss = QRectF(rect.left(), rect.top(), rect.width(), rect.height() * 0.46)
+                g = QLinearGradient(gloss.topLeft(), gloss.bottomLeft())
+                g.setColorAt(0, QColor(255, 255, 255, 44))
+                g.setColorAt(1, QColor(255, 255, 255, 0))
+                p.fillRect(gloss, g)
         p.restore()
-        p.setPen(QPen(QColor(255, 255, 255, 50), 1))
+        rim = QColor(255, 255, 255, 18 if not t.glossy else (95 if t.is_light else 50))
+        p.setPen(QPen(rim, 1))
         p.drawPath(path)
         return path
 

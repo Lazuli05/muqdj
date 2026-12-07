@@ -27,49 +27,56 @@ ICONS = {
 for _k, _v in ICONS.items():
     theme._ICONS.setdefault(_k, _v)
 
-LED = (f"background: {theme.CHROME}; border: 1px solid #3a4350; border-top-color: #7a8696; border-radius: 8px;")
-LED_ON = (f"background: qradialgradient(cx:0.4, cy:0.35, radius:0.7, fx:0.4, fy:0.3, stop:0 #e6fbff, stop:0.45 "
-          f"{theme.AQUA}, stop:1 {theme.AQUA_DEEP}); border: 1px solid #8fe9ff; border-radius: 8px;")
-
-EXTRA = f"""
-QCheckBox, QRadioButton {{ spacing: 10px; color: {theme.TEXT}; font-weight: 600; }}
-QCheckBox:disabled, QRadioButton:disabled {{ color: #7c899a; }}
-QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; {LED} }}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ {LED_ON} }}
-QTableView::indicator {{ width: 13px; height: 13px; {LED} border-radius: 7px; }}
-QTableView::indicator:checked {{ {LED_ON} border-radius: 7px; }}
-QProgressBar {{ background: #05070a; border: 1px solid #2a323d; border-radius: 6px; height: 10px; color: transparent; }}
-QProgressBar::chunk {{ border-radius: 5px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {theme.IRIS_A},
-    stop:1 {theme.IRIS_B}); }}
-QPlainTextEdit#Log {{ background: rgba(4,8,11,238); border: 1px solid {theme.EDGE_LIGHT}; border-radius: 14px; padding: 8px;
-    color: {theme.MUTED}; font-family: Consolas, monospace; font-size: 11px; }}
+def build_extra() -> str:
+    """Build Tagger-specific QSS dynamically from the currently active player theme."""
+    t = theme.active_theme()
+    led = f"background: {t.chrome_css}; border: 1px solid {t.edge}; border-top-color: {t.edge_light}; border-radius: 8px;"
+    led_on = f"background: {t.aqua_gloss_css}; border: 1px solid {t.btn_on_border}; border-radius: 8px;"
+    log_bg = "rgba(255,255,255,215)" if t.is_light else "rgba(4,8,11,238)"
+    drop_bg = t.glass_bg
+    drop_bd = t.edge if t.is_light else "#3d4756"
+    lcd_bg = "rgba(255,255,255,200)" if t.is_light else theme.LCD_BG
+    lcd_fg = t.accent_deep if t.is_light else theme.LCD_ON
+    lcd_bd = t.edge if t.is_light else "#12404d"
+    p_bg = "rgba(0,0,0,35)" if t.is_light else "#05070a"
+    return f"""
+QCheckBox, QRadioButton {{ spacing: 10px; color: {t.text}; font-weight: 600; }}
+QCheckBox:disabled, QRadioButton:disabled {{ color: {t.faint}; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 15px; height: 15px; {led} }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{ {led_on} }}
+QTableView::indicator {{ width: 13px; height: 13px; {led} border-radius: 7px; }}
+QTableView::indicator:checked {{ {led_on} border-radius: 7px; }}
+QProgressBar {{ background: {p_bg}; border: 1px solid {t.edge}; border-radius: 6px; height: 10px; color: transparent; }}
+QProgressBar::chunk {{ border-radius: 5px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t.accent_deep}, stop:1 {t.accent}); }}
+QPlainTextEdit#Log {{ background: {log_bg}; border: 1px solid {t.edge}; border-radius: 14px; padding: 8px;
+    color: {t.muted}; font-family: Consolas, monospace; font-size: 11px; }}
 QPlainTextEdit#LyricsView, QPlainTextEdit#DetailsView {{
-    background: rgba(6,10,15,210); border: 1px solid {theme.EDGE}; border-radius: 10px; padding: 6px 8px;
-    color: {theme.TEXT}; font-family: "Exo 2", "Segoe UI", sans-serif; font-size: 11px; }}
+    background: {log_bg}; border: 1px solid {t.edge}; border-radius: 10px; padding: 6px 8px;
+    color: {t.text}; font-size: 11px; }}
 QTableWidget QLineEdit {{ border-radius: 6px; padding: 2px 6px; }}
-#TaggerHeader {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #232a34, stop:0.94 #151a21, stop:1 #0d1015);
-    border-bottom: 1px solid #3a4350; }}
-#Drop {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(40,48,60,150), stop:1 rgba(14,17,22,190));
-    border: 2px dashed #3d4756; border-radius: 26px; }}
-#Drop[active="true"] {{ border-color: {theme.AQUA}; background: rgba(79,216,255,26); }}
-#Lcd {{ background: {theme.LCD_BG}; border: 1px solid #12404d; border-radius: 12px; padding: 7px 14px;
-    color: {theme.LCD_ON}; font-family: "Michroma"; font-size: 10px; letter-spacing: 1px; }}
-#Big {{ font-family: "Michroma"; font-size: 15px; letter-spacing: 2px; color: {theme.TEXT}; }}
-#CoverCap {{ color: {theme.MUTED}; font-size: 10px; }}
-#Warn {{ color: #ffcf6e; }}
-#Bad {{ color: #ff7a8a; }}
-#Good {{ color: #7dffb8; }}
-QPushButton#FilterPill {{ background: rgba(25,31,40,180); border: 1px solid #333c48; border-radius: 11px;
-    padding: 3px 10px; font-family: "Michroma"; font-size: 8px; letter-spacing: 0.6px; color: {theme.MUTED}; }}
-QPushButton#FilterPill:hover {{ color: {theme.TEXT}; border-color: #546273; }}
-QPushButton#FilterPill:checked {{ background: {theme.AQUA_GLOSS}; color: #03202c; border-color: #8fe9ff; font-weight: 700; }}
-QPushButton#MiniAct {{ background: {theme.CHROME}; border: 1px solid #3a4350; border-top-color: #6d7888; border-radius: 11px;
-    padding: 4px 10px; font-family: "Michroma"; font-size: 8px; letter-spacing: 0.6px; color: {theme.TEXT}; }}
-QPushButton#MiniAct:hover {{ background: {theme.CHROME_HOVER}; }}
-QPushButton#MiniAct:disabled {{ color: #677280; }}
-QDialog {{ background: {theme.PANEL}; }}
+#TaggerHeader {{ background: {t.minibar_bg}; border-bottom: 1px solid {t.edge}; }}
+#Drop {{ background: {drop_bg}; border: 2px dashed {drop_bd}; border-radius: 24px; }}
+#Drop[active="true"] {{ border-color: {t.accent}; background: {t.table_sel}; }}
+#Lcd {{ background: {lcd_bg}; border: 1px solid {lcd_bd}; border-radius: 12px; padding: 7px 14px;
+    color: {lcd_fg}; font-size: 11px; font-weight: 600; }}
+#Big {{ font-size: 17px; font-weight: 600; color: {t.text}; }}
+#CoverCap {{ color: {t.muted}; font-size: 10px; }}
+#Warn {{ color: {"#b86e00" if t.is_light else "#ffcf6e"}; }}
+#Bad {{ color: {"#c82346" if t.is_light else "#ff7a8a"}; }}
+#Good {{ color: {"#0e8a4d" if t.is_light else "#7dffb8"}; }}
+QPushButton#FilterPill {{ background: {t.chip_bg}; border: 1px solid {t.edge}; border-radius: 13px;
+    min-height: 26px; max-height: 26px; padding: 0 12px; font-size: 11px; font-weight: 600; color: {t.muted}; }}
+QPushButton#FilterPill:hover {{ color: {t.text}; border-color: {t.accent}; }}
+QPushButton#FilterPill:checked {{ background: {t.aqua_gloss_css}; color: {t.accent_fg}; border-color: {t.btn_on_border}; font-weight: 700; }}
+QPushButton#MiniAct {{ background: {t.chrome_css}; border: 1px solid {t.edge}; border-top-color: {t.edge_light}; border-radius: 13px;
+    min-height: 26px; max-height: 26px; padding: 0 12px; font-size: 11px; font-weight: 600; color: {t.text}; }}
+QPushButton#MiniAct:hover {{ background: {t.chrome_hover_css}; }}
+QPushButton#MiniAct:disabled {{ color: {t.faint}; }}
+QDialog {{ background: {t.panel}; color: {t.text}; }}
 """
 
+
+EXTRA = build_extra()
 STYLESHEET = theme.STYLESHEET + EXTRA
 
 GOOD, WARN, BAD, NEW = "#7dffb8", "#ffcf6e", "#ff7a8a", theme.AQUA

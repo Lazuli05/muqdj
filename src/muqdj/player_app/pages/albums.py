@@ -54,12 +54,14 @@ class AlbumDetail(QWidget):
         row.setSpacing(8)
         play = BlobButton("play", 38, "Play")
         shuf = BlobButton("shuffle", 38, "Shuffle")
-        tag = BlobButton("tag", 38, tip="Edit album files in Tagger")
         play.clicked.connect(lambda: self.album and state.play_album(self.album))
         shuf.clicked.connect(lambda: self.album and state.play_album(self.album, shuffle=True))
-        tag.clicked.connect(self._edit_in_tagger)
-        for b in (play, shuf, tag):
-            row.addWidget(b)
+        row.addWidget(play)
+        row.addWidget(shuf)
+        if state.dj_enabled:
+            tag = BlobButton("tag", 38, tip="Edit album files in Tagger")
+            tag.clicked.connect(self._edit_in_tagger)
+            row.addWidget(tag)
         row.addStretch(1)
         right.addLayout(row)
         right.addSpacing(6)
@@ -172,10 +174,11 @@ class AlbumsPage(QWidget):
         seg = QHBoxLayout()
         seg.setSpacing(0)
         self.seg = QButtonGroup(self)
-        for i, name in enumerate(HEADERS):
+        visible_headers = HEADERS if state.dj_enabled else HEADERS[:3]
+        for i, name in enumerate(visible_headers):
             b = QPushButton(name)
             b.setObjectName("Seg")
-            b.setProperty("segPos", "first" if i == 0 else ("last" if i == len(HEADERS) - 1 else "mid"))
+            b.setProperty("segPos", "first" if i == 0 else ("last" if i == len(visible_headers) - 1 else "mid"))
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             self.seg.addButton(b, i)
@@ -224,7 +227,7 @@ class AlbumsPage(QWidget):
         sbl.addWidget(self.count_lbl)
         root.addWidget(self.sort_bar)
 
-        self.seg_buttons = [self.seg.button(i) for i in range(len(HEADERS))]
+        self.seg_buttons = [self.seg.button(i) for i in range(len(visible_headers))]
         self.stack = QStackedWidget()
         self.all_grid = CoverGrid(state)
         self.folder_grid = CoverGrid(state, 210)

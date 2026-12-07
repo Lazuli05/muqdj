@@ -20,6 +20,7 @@ from .pages.encoder import EncoderPage
 from .pages.map import MapPage
 from .pages.nowplaying import NowPlayingPage, Transport
 from .pages.playlists import PlaylistsPage
+from .pages.settings import SettingsPage
 from .state import PlayerState
 from .taskbar import ThumbBar
 from .tracks import fmt_time
@@ -57,7 +58,10 @@ class MiniBar(QFrame):
         info.setSpacing(1)
         self.title = label("Nothing playing")
         self.title.setStyleSheet("font-weight: 600; font-size: 13px;")
-        self.artist = label("Press DJ to let the music pick itself", "Faint")
+        self.artist = label(
+            "Press DJ to let the music pick itself" if state.dj_enabled else "Pick a song from Albums or Playlists",
+            "Faint",
+        )
         info.addWidget(self.title)
         info.addWidget(self.artist)
         box = self.info_box = QWidget()
@@ -163,7 +167,7 @@ class MiniBar(QFrame):
             if a is not None:
                 img = placeholder_cover(a.key, 120, a.title)
             else:
-                self.thumb.setIcon(theme.icon("dj", theme.AQUA, size=26))
+                self.thumb.setIcon(theme.icon("dj" if self.state.dj_enabled else "player", theme.AQUA, size=26))
                 return
         self.thumb.setIcon(QIcon(QPixmap.fromImage(img)))
         self.seek.set_accent(accent_of(img))
@@ -363,7 +367,7 @@ class FaceplateMiniWindow(QWidget):
         self.title_lbl = QLabel("Nothing playing")
         self.title_lbl.setFont(theme.body_font(13, QFont.DemiBold))
         self.title_lbl.setStyleSheet(f"color: {theme.TEXT};")
-        self.artist_lbl = QLabel("Press DJ or play a song")
+        self.artist_lbl = QLabel("Press DJ or play a song" if state.dj_enabled else "Play a song from your library")
         self.artist_lbl.setFont(theme.body_font(11))
         self.artist_lbl.setStyleSheet(f"color: {theme.MUTED};")
         meta.addWidget(self.title_lbl)
@@ -408,7 +412,10 @@ class FaceplateMiniWindow(QWidget):
         for b in (self.back_btn, self.play_btn, self.next_btn):
             bot.addWidget(b)
         bot.addStretch(1)
-        bot.addWidget(self.dj_btn)
+        if state.dj_enabled:
+            bot.addWidget(self.dj_btn)
+        else:
+            self.dj_btn.hide()
         bot.addWidget(self.heart_btn)
         col.addLayout(bot)
         root.addLayout(col, 1)
@@ -478,7 +485,7 @@ class FaceplateMiniWindow(QWidget):
             )
         else:
             self.title_lbl.setText("Nothing playing")
-            self.artist_lbl.setText("Press DJ or play a song")
+            self.artist_lbl.setText("Press DJ or play a song" if s.dj_enabled else "Play a song from your library")
         self._sync_thumb()
 
     def refresh_fonts(self):
@@ -521,10 +528,12 @@ class FaceplateMiniWindow(QWidget):
 
 
 class WelcomeOverlay(QWidget):
-    """Chrome-and-aqua Connect Library welcome view shown when no .db is open."""
+    """Connect Library welcome view shown when no database or music folder is open."""
 
     open_requested = Signal()
+    open_folder_requested = Signal()
     open_recent_requested = Signal(str)
+    open_recent_folder_requested = Signal(str)
     encoder_requested = Signal()
 
     def __init__(self, state: PlayerState):
@@ -535,7 +544,7 @@ class WelcomeOverlay(QWidget):
 
         card = QFrame()
         card.setObjectName("WelcomeCard")
-        card.setFixedWidth(520)
+        card.setFixedWidth(540)
         cl = QVBoxLayout(card)
         cl.setContentsMargins(36, 32, 36, 30)
         cl.setSpacing(14)
@@ -545,10 +554,14 @@ class WelcomeOverlay(QWidget):
         ico.setAlignment(Qt.AlignCenter)
         cl.addWidget(ico)
 
-        t1 = label("MUQ·DJ PLAYER", "Title")
+        t1 = label("MUQ·DJ PLAYER" if state.dj_enabled else "MUQ PLAYER", "Title")
         t1.setAlignment(Qt.AlignCenter)
         t2 = label(
-            "Connect an embeddings database (.db) to unlock the AI DJ, Sonic Map, Auto-Genres, and Visualizer.",
+            (
+                "Connect an embeddings database (.db) for AI DJ & Sonic Map, or open any music folder directly."
+                if state.dj_enabled
+                else "Open any folder containing your music (FLAC, MP3, M4A, OGG, WAV) to start listening."
+            ),
             "Sub",
             wrap=True,
         )
@@ -558,22 +571,36 @@ class WelcomeOverlay(QWidget):
         cl.addSpacing(6)
 
         row = QHBoxLayout()
-        row.setSpacing(12)
-        open_btn = QPushButton("Open Database (.db)…")
-        open_btn.setObjectName("PillAqua")
-        open_btn.setCursor(Qt.PointingHandCursor)
-        open_btn.clicked.connect(self.open_requested.emit)
-        enc_btn = QPushButton("Launch Encoder")
-        enc_btn.setObjectName("Pill")
-        enc_btn.setCursor(Qt.PointingHandCursor)
-        enc_btn.clicked.connect(self.encoder_requested.emit)
+        row.setSpacing(10)
         row.addStretch(1)
-        row.addWidget(open_btn)
-        row.addWidget(enc_btn)
+        if state.dj_enabled:
+            open_btn = QPushButton("Open Database (.db)…")
+            open_btn.setObjectName("PillAqua")
+            open_btn.setCursor(Qt.PointingHandCursor)
+            open_btn.clicked.connect(self.open_requested.emit)
+            row.addWidget(open_btn)
+
+            folder_btn = QPushButton("Open Folder…")
+            folder_btn.setObjectName("Pill")
+            folder_btn.setCursor(Qt.PointingHandCursor)
+            folder_btn.clicked.connect(self.open_folder_requested.emit)
+            row.addWidget(folder_btn)
+
+            enc_btn = QPushButton("Encoder")
+            enc_btn.setObjectName("Pill")
+            enc_btn.setCursor(Qt.PointingHandCursor)
+            enc_btn.clicked.connect(self.encoder_requested.emit)
+            row.addWidget(enc_btn)
+        else:
+            folder_btn = QPushButton("Open Music Folder…")
+            folder_btn.setObjectName("PillAqua")
+            folder_btn.setCursor(Qt.PointingHandCursor)
+            folder_btn.clicked.connect(self.open_folder_requested.emit)
+            row.addWidget(folder_btn)
         row.addStretch(1)
         cl.addLayout(row)
 
-        self.recent_head = label("RECENT DATABASES", "Section")
+        self.recent_head = label("RECENT DATABASES" if state.dj_enabled else "RECENT FOLDERS", "Section")
         self.recent_head.setAlignment(Qt.AlignCenter)
         cl.addSpacing(8)
         cl.addWidget(self.recent_head)
@@ -589,21 +616,34 @@ class WelcomeOverlay(QWidget):
             item = self.recent_box.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        rec = self.state.recent_dbs()
-        self.recent_head.setVisible(bool(rec))
-        for p in rec[:5]:
-            btn = QPushButton(f"{Path(p).name}   —   {Path(p).parent}")
-            btn.setObjectName("Pill")
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _=False, path=p: self.open_recent_requested.emit(path))
-            self.recent_box.addWidget(btn)
+        if self.state.dj_enabled:
+            rec = self.state.recent_dbs()
+            self.recent_head.setVisible(bool(rec))
+            for p in rec[:5]:
+                btn = QPushButton(f"{Path(p).name}   —   {Path(p).parent}")
+                btn.setObjectName("Pill")
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _=False, path=p: self.open_recent_requested.emit(path))
+                self.recent_box.addWidget(btn)
+        else:
+            rec = self.state.recent_folders()
+            self.recent_head.setVisible(bool(rec))
+            for p in rec[:5]:
+                btn = QPushButton(f"{Path(p).name}   —   {Path(p).parent}")
+                btn.setObjectName("Pill")
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _=False, path=p: self.open_recent_folder_requested.emit(path))
+                self.recent_box.addWidget(btn)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, state: PlayerState):
         super().__init__()
         self.state = state
-        self.setWindowTitle("MuQ DJ · Player")
+        self._base_title = "MuQ DJ · Player" if state.dj_enabled else "MuQ Player"
+        self._brand_text = "MUQ·DJ" if state.dj_enabled else "MUQ"
+        self._brand_icon = "dj" if state.dj_enabled else "player"
+        self.setWindowTitle(self._base_title)
         self.setWindowIcon(app_icon("player"))
         self.resize(1440, 900)
         self.setMinimumSize(760, 680)
@@ -616,62 +656,103 @@ class MainWindow(QMainWindow):
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+
+        t_cur = theme.active_theme()
+
+        # --- Adaptive Top Navigation Bar (Top Text Bar for Apple; Top Pill Bar for Liquid Metal / Aero / Pink) ---
+        self.top_nav = QFrame()
+        self.top_nav.setObjectName("TopNavBar")
+        self.top_nav.setFixedHeight(60)
+        tnl = QHBoxLayout(self.top_nav)
+        tnl.setContentsMargins(20, 6, 20, 6)
+        tnl.setSpacing(10)
+        self._top_nav_layout = tnl
+
+        self._top_logo = label()
+        self._top_logo.setPixmap(theme.icon_pixmap(self._brand_icon, t_cur.accent, 26))
+        self._top_brand = label(self._brand_text, "Brand")
+        tnl.addWidget(self._top_logo)
+        tnl.addWidget(self._top_brand)
+        tnl.addSpacing(12)
+        tnl.addStretch(1)
+
+        self.top_tabs = QButtonGroup(self)
+        self._top_tab_row = QHBoxLayout()
+        self._top_tab_row.setSpacing(6)
+        tnl.addLayout(self._top_tab_row)
+        tnl.addStretch(1)
+
+        self._top_lib_lbl = label("", "Faint")
+        tnl.addWidget(self._top_lib_lbl)
+        outer.addWidget(self.top_nav)
+
         main = QHBoxLayout()
         main.setSpacing(0)
         outer.addLayout(main, 1)
 
-        side = QFrame()
+        self.side = side = QFrame()
         side.setObjectName("Sidebar")
         side.setFixedWidth(112)
-        sl = QVBoxLayout(side)
+        self._side_layout = sl = QVBoxLayout(side)
         sl.setContentsMargins(14, 18, 14, 14)
         sl.setSpacing(9)
         self._logo = label()
-        self._logo.setPixmap(theme.icon_pixmap("dj", theme.AQUA, 38))
+        self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t_cur.accent, 38))
         self._logo.setAlignment(Qt.AlignCenter)
         sl.addWidget(self._logo)
-        b1 = label("MUQ·DJ", "Brand")
-        b1.setAlignment(Qt.AlignCenter)
-        b2 = label(f"PLAYER {__version__}", "BrandSub")
-        b2.setAlignment(Qt.AlignCenter)
-        sl.addWidget(b1)
-        sl.addWidget(b2)
+        self._brand1 = label(self._brand_text, "Brand")
+        self._brand1.setAlignment(Qt.AlignCenter)
+        self._brand2 = label(f"PLAYER {__version__}", "BrandSub")
+        self._brand2.setAlignment(Qt.AlignCenter)
+        sl.addWidget(self._brand1)
+        sl.addWidget(self._brand2)
         sl.addSpacing(14)
 
         self.stack = QStackedWidget()
         self.tabs = QButtonGroup(self)
+        self.player = NowPlayingPage(state)
         self.albums = AlbumsPage(state)
         self.playlists = PlaylistsPage(state)
-        self.map = MapPage(state)
-        self.player = NowPlayingPage(state)
-        self.tagger = TaggerPanel(header=True)
-        self.encoder = EncoderPage(state)
+        self.settings_page = SettingsPage(state)
 
-        # Guarded TaggerPanel integration contract
-        if hasattr(self.tagger, "before_apply"):
-            self.tagger.before_apply.connect(state.release_file_if_playing)
-        if hasattr(self.tagger, "tags_applied"):
-            self.tagger.tags_applied.connect(state.on_tagger_applied)
+        self.map: MapPage | None = None
+        self.tagger: TaggerPanel | None = None
+        self.encoder: EncoderPage | None = None
 
-        tabs = [
-            ("PLAYER", "player", self.player),
-            ("ALBUMS", "albums", self.albums),
-            ("PLAYLISTS", "playlists", self.playlists),
-            ("MAP", "map", self.map),
-            ("TAGGER", "tag", self.tagger),
-            ("ENCODER", "encode", self.encoder),
+        tabs: list[tuple[str, str, str, QWidget]] = [
+            ("PLAYER", "Now Playing", "player", self.player),
+            ("ALBUMS", "Albums", "albums", self.albums),
+            ("PLAYLISTS", "Playlists", "playlists", self.playlists),
         ]
         self.player_tab = 0
         self.albums_tab = 1
-        self.map_tab = 3
-        self.tagger_tab = 4
-        self.encoder_tab = 5
+        self.map_tab = -1
+        self.tagger_tab = -1
+        self.encoder_tab = -1
+
+        if state.dj_enabled:
+            self.map = MapPage(state)
+            self.tagger = TaggerPanel(header=True)
+            self.encoder = EncoderPage(state)
+            if hasattr(self.tagger, "before_apply"):
+                self.tagger.before_apply.connect(state.release_file_if_playing)
+            if hasattr(self.tagger, "tags_applied"):
+                self.tagger.tags_applied.connect(state.on_tagger_applied)
+            self.map_tab = len(tabs)
+            tabs.append(("MAP", "Sonic Map", "map", self.map))
+            self.tagger_tab = len(tabs)
+            tabs.append(("TAGGER", "Tagger", "tag", self.tagger))
+            self.encoder_tab = len(tabs)
+            tabs.append(("ENCODER", "Encoder", "encode", self.encoder))
+
+        self.settings_tab = len(tabs)
+        tabs.append(("SETTINGS", "Settings", "settings", self.settings_page))
         self._tab_specs = tabs
-        t_cur = theme.active_theme()
-        for i, (name, ic, page) in enumerate(tabs):
+
+        for i, (short_name, full_name, ic, page) in enumerate(tabs):
             b = QToolButton()
             b.setObjectName("SideTab")
-            b.setText(name)
+            b.setText(short_name)
             b.setIcon(theme.icon(ic, t_cur.muted, t_cur.accent_fg, 24))
             b.setIconSize(QSize(24, 24))
             b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
@@ -680,36 +761,51 @@ class MainWindow(QMainWindow):
             b.setFixedSize(84, 70)
             self.tabs.addButton(b, i)
             sl.addWidget(b, 0, Qt.AlignHCenter)
+
+            tb = QToolButton()
+            tb.setObjectName("TopNavTab")
+            tb.setText(" " + (full_name if i != 0 else "Player"))
+            tb.setIcon(theme.icon(ic, t_cur.muted, t_cur.accent_fg, 16))
+            tb.setIconSize(QSize(16, 16))
+            tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            tb.setCheckable(True)
+            tb.setCursor(Qt.PointingHandCursor)
+            self.top_tabs.addButton(tb, i)
+            self._top_tab_row.addWidget(tb)
+
             self.stack.addWidget(page)
 
         self.welcome = WelcomeOverlay(state)
         self.welcome.open_requested.connect(self.open_db_dialog)
+        self.welcome.open_folder_requested.connect(self.open_folder_dialog)
         self.welcome.open_recent_requested.connect(self._open_db_safe)
-        self.welcome.encoder_requested.connect(self.encoder.open_encoder)
+        self.welcome.open_recent_folder_requested.connect(self._open_folder_safe)
+        if self.encoder is not None:
+            self.welcome.encoder_requested.connect(self.encoder.open_encoder)
         self.welcome_idx = self.stack.addWidget(self.welcome)
 
+        # Wire unified Settings page signals
+        self.settings_page.theme_requested.connect(self._apply_theme)
+        self.settings_page.open_db_requested.connect(self.open_db_dialog)
+        self.settings_page.open_folder_requested.connect(self.open_folder_dialog)
+        self.settings_page.reload_requested.connect(self.reload_library)
+        self.settings_page.miniplayer_requested.connect(self.enter_faceplate)
+        self.settings_page.visualizer_changed.connect(self._set_visualizer_style)
+
         self.tabs.button(0).setChecked(True)
+        self.top_tabs.button(0).setChecked(True)
         self.tabs.idClicked.connect(self.go)
+        self.top_tabs.idClicked.connect(self.go)
         sl.addStretch(1)
 
-        self.theme_btn = QPushButton(f"Theme\n{t_cur.short}")
-        self.theme_btn.setObjectName("DbBadge")
-        self.theme_btn.setFixedWidth(84)
-        self.theme_btn.setCursor(Qt.PointingHandCursor)
-        self.theme_btn.setToolTip("Switch visual theme or font")
-        self.theme_btn.clicked.connect(self._appearance_menu)
-        sl.addWidget(self.theme_btn, 0, Qt.AlignHCenter)
-
-        self.db_badge = QPushButton("No DB\nClick to open")
-        self.db_badge.setObjectName("DbBadge")
-        self.db_badge.setFixedWidth(84)
-        self.db_badge.setCursor(Qt.PointingHandCursor)
-        self.db_badge.setToolTip("Switch database, reload library, or open Mini-Player")
-        self.db_badge.clicked.connect(self._db_badge_menu)
-        sl.addWidget(self.db_badge, 0, Qt.AlignHCenter)
+        self._side_lib_lbl = label("", "Faint")
+        self._side_lib_lbl.setAlignment(Qt.AlignCenter)
+        self._side_lib_lbl.setWordWrap(True)
+        sl.addWidget(self._side_lib_lbl)
 
         main.addWidget(side)
         main.addWidget(self.stack, 1)
+        self._apply_nav_shell()
 
         self.mini = MiniBar(state, lambda: self.go(self.player_tab))
         self.mini.faceplate_requested.connect(self.enter_faceplate)
@@ -746,14 +842,18 @@ class MainWindow(QMainWindow):
         self._sync_welcome()
 
         # Global shortcuts (non-conflicting) + app-level eventFilter for Space / media keys / arrows
-        for keys, fn in (
+        shortcuts = [
             ("Ctrl+Right", state.next),
             ("Ctrl+Left", state.back),
-            ("Ctrl+D", state.dj_button),
-            ("Ctrl+Shift+Right", state.dj_skip),
-            ("Ctrl+R", state.dj_reseed),
-            ("Ctrl+O", self.open_db_dialog),
-        ):
+            ("Ctrl+O", self.open_db_dialog if state.dj_enabled else self.open_folder_dialog),
+        ]
+        if state.dj_enabled:
+            shortcuts.extend([
+                ("Ctrl+D", state.dj_button),
+                ("Ctrl+Shift+Right", state.dj_skip),
+                ("Ctrl+R", state.dj_reseed),
+            ])
+        for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
             sc.setContext(Qt.WindowShortcut)
             sc.activated.connect(lambda f=fn: None if self._in_text_input() else f())
@@ -766,7 +866,9 @@ class MainWindow(QMainWindow):
         fw = self.focusWidget()
         return isinstance(fw, _TEXT_INPUT_TYPES)
 
-    def _is_descendant(self, widget: QWidget | None, ancestor: QWidget) -> bool:
+    def _is_descendant(self, widget: QWidget | None, ancestor: QWidget | None) -> bool:
+        if ancestor is None:
+            return False
         cur = widget
         while cur is not None:
             if cur is ancestor:
@@ -830,13 +932,19 @@ class MainWindow(QMainWindow):
         self.albums.open_artist_by_name(artist)
 
     def _nav_map(self, tid: int):
-        self.go(self.map_tab)
-        self.map.focus_track(tid)
+        if self.map is not None and self.map_tab >= 0:
+            self.go(self.map_tab)
+            self.map.focus_track(tid)
 
     def _nav_tagger(self, paths: list[str]):
-        self.go(self.tagger_tab)
-        if hasattr(self.tagger, "scan"):
-            self.tagger.scan([Path(p) for p in paths])
+        if self.tagger is not None and self.tagger_tab >= 0:
+            self.go(self.tagger_tab)
+            if hasattr(self.tagger, "scan"):
+                self.tagger.scan([Path(p) for p in paths])
+
+    def _set_visualizer_style(self, style: str):
+        self.player.vis.set_style(style)
+        self.state.settings.setValue("visualizer", style)
 
     def enter_faceplate(self):
         self.faceplate._sync()
@@ -860,7 +968,16 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             self.state.toast.emit(f"Couldn't open database: {exc}")
 
+    def _open_folder_safe(self, folder: str):
+        try:
+            self.state.open_folder(folder)
+        except Exception as exc:
+            self.state.toast.emit(f"Couldn't open folder: {exc}")
+
     def open_db_dialog(self):
+        if not self.state.dj_enabled:
+            self.open_folder_dialog()
+            return
         start_dir = str(self.state.db.path.parent) if self.state.db else str(Path.home())
         path, _ = QFileDialog.getOpenFileName(
             self, "Open a MuQ DJ database", start_dir, "Embedding database (*.db);;All files (*)"
@@ -868,99 +985,143 @@ class MainWindow(QMainWindow):
         if path:
             self._open_db_safe(path)
 
-    def _apply_theme(self, theme_id: str):
-        key = theme.set_theme(theme_id)
+    def open_folder_dialog(self):
+        start_dir = str(self.state.folder_roots[0]) if self.state.folder_roots else str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "Open a music folder", start_dir)
+        if folder:
+            self._open_folder_safe(folder)
+
+    def reload_library(self):
+        if self.state.db is not None and self.encoder is not None:
+            self.encoder.reload()
+        elif self.state.folder_roots:
+            self._open_folder_safe(str(self.state.folder_roots[0]))
+        else:
+            self.state.toast.emit("No music library loaded yet")
+
+    def _apply_nav_shell(self):
+        """Adapt the window's navigation shell to the active theme (4 distinct structural modes)."""
+        t = theme.active_theme()
+        use_top_text = t.nav_mode == "top_text_bar"
+        use_top = t.nav_mode in ("top_bar", "top_text_bar")
+        use_list = t.nav_mode == "left_list"
+        self.top_nav.setVisible(use_top)
+        self.side.setVisible(not use_top)
+
+        self._top_logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 22 if use_top_text else 26))
+        self._top_brand.setText(self._brand_text)
+        self.top_nav.setFixedHeight(46 if use_top_text else 60)
+        self._top_nav_layout.setContentsMargins(18, 4 if use_top_text else 7, 18, 4 if use_top_text else 7)
+        self._top_tab_row.setSpacing(4 if use_top_text else 7)
+
+        for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
+            tb = self.top_tabs.button(i)
+            if tb is not None:
+                if use_top_text:
+                    # 2000s-2010s OS X top text menu bar with classic multi-colored icons!
+                    tb.setObjectName("AppleTextTab")
+                    tb.setText(" " + (full_name if i != 0 else "Player"))
+                    ic_col = theme.APPLE_ICON_COLORS.get(ic, t.accent)
+                    tb.setIcon(theme.icon(ic, ic_col, t.accent_fg, 15))
+                    tb.setIconSize(QSize(15, 15))
+                else:
+                    tb.setObjectName("TopNavTab")
+                    tb.setText(" " + (full_name if i != 0 else "Player"))
+                    tb.setIcon(theme.icon(ic, t.muted, t.accent_fg, 16))
+                    tb.setIconSize(QSize(16, 16))
+                tb.style().unpolish(tb)
+                tb.style().polish(tb)
+
+        if use_list:
+            # Modern flat KDE Breeze left sidebar
+            self.side.setFixedWidth(188)
+            self._side_layout.setContentsMargins(12, 18, 12, 14)
+            self._side_layout.setSpacing(4)
+            self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 26))
+            for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
+                btn = self.tabs.button(i)
+                if btn is not None:
+                    btn.setObjectName("MacSideTab")
+                    btn.setText("  " + full_name)
+                    btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                    btn.setIconSize(QSize(17, 17))
+                    btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 17))
+                    btn.setFixedSize(164, 36)
+                    btn.style().unpolish(btn)
+                    btn.style().polish(btn)
+        else:
+            # Business-casual Y2K Tuner vertical tile rail
+            self.side.setFixedWidth(112)
+            self._side_layout.setContentsMargins(14, 18, 14, 14)
+            self._side_layout.setSpacing(8)
+            self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 36))
+            for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
+                btn = self.tabs.button(i)
+                if btn is not None:
+                    btn.setObjectName("SideTab")
+                    btn.setText(short_name)
+                    btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+                    btn.setIconSize(QSize(22, 22))
+                    btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 22))
+                    btn.setFixedSize(84, 64)
+                    btn.style().unpolish(btn)
+                    btn.style().polish(btn)
+
+    def _apply_theme(self, theme_id: str, mode: str | None = None):
+        key = theme.set_theme(theme_id, mode)
         t = theme.active_theme()
         self.state.settings.setValue("theme", key)
-        app = QApplication.instance()
-        if app is not None:
-            app.setStyleSheet(theme.build_stylesheet())
-        self._logo.setPixmap(theme.icon_pixmap("dj", t.accent, 38))
-        for i, (_, ic, _) in enumerate(self._tab_specs):
-            btn = self.tabs.button(i)
-            if btn is not None:
-                btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 24))
-        self.theme_btn.setText(f"Theme\n{t.short}")
-        self.toast.refresh_theme()
-        self.player.refresh_theme()
-        self.mini.refresh_theme()
-        self.faceplate.refresh_theme()
-        self.map.canvas._invalidate_cache()
-        self.map.canvas.update()
-        self.albums.refresh_theme()
-        self.playlists._reload()
-        self.playlists.update()
-        if sys.platform == "win32":
-            dark_title_bar(int(self.winId()), caption=t.titlebar_bgr, enabled=not t.is_light)
-        self.state.toast.emit(f"Theme: {t.name}")
-
-    def _appearance_menu(self):
-        m = QMenu(self)
-        cur_t = theme.current_theme()
-        for tid, spec in theme.THEMES.items():
-            act = m.addAction(spec.name, lambda k=tid: self._apply_theme(k))
-            act.setCheckable(True)
-            act.setChecked(tid == cur_t)
-        m.addSeparator()
-        fsub = m.addMenu("Font")
-        cur_f = theme.current_font_preset()
-        for pid, (title, _, _) in theme.FONT_PRESETS.items():
-            act = fsub.addAction(title, lambda p=pid: self._apply_font_preset(p))
-            act.setCheckable(True)
-            act.setChecked(pid == cur_f)
-        m.exec(self.theme_btn.mapToGlobal(QPoint(self.theme_btn.width() + 6, 0)))
-
-    def _apply_font_preset(self, preset_id: str):
-        key = theme.set_font_preset(preset_id)
-        self.state.settings.setValue("font_preset", key)
+        if t.supports_mode_toggle:
+            self.state.settings.setValue(f"theme_mode_{key}", t.mode)
         app = QApplication.instance()
         if app is not None:
             app.setFont(theme.ui_font())
             app.setStyleSheet(theme.build_stylesheet())
-        self.player.refresh_fonts()
+        self._apply_nav_shell()
+        self.toast.refresh_theme()
+        self.player.refresh_theme()
+        self.mini.refresh_theme()
         self.faceplate.refresh_fonts()
-        self.state.toast.emit(f"Font: {theme.FONT_PRESETS[key][0]}")
-
-    def _db_badge_menu(self):
-        m = QMenu(self)
-        m.addAction(theme.icon("folder"), "Open Database (.db)…", self.open_db_dialog)
-        rec = self.state.recent_dbs()
-        if rec:
-            sub = m.addMenu(theme.icon("playlists"), "Recent Databases")
-            for p in rec:
-                sub.addAction(Path(p).name.replace("&", "&&"), lambda path=p: self._open_db_safe(path))
-        if self.state.db is not None:
-            m.addAction(theme.icon("refresh"), "Reload Library", self.encoder.reload)
-        m.addSeparator()
-        tsub = m.addMenu(theme.icon("sparkle", theme.AQUA), "Theme")
-        cur_t = theme.current_theme()
-        for tid, spec in theme.THEMES.items():
-            act = tsub.addAction(spec.name, lambda k=tid: self._apply_theme(k))
-            act.setCheckable(True)
-            act.setChecked(tid == cur_t)
-        fsub = m.addMenu("Font")
-        cur = theme.current_font_preset()
-        for pid, (title, _, _) in theme.FONT_PRESETS.items():
-            act = fsub.addAction(title, lambda p=pid: self._apply_font_preset(p))
-            act.setCheckable(True)
-            act.setChecked(pid == cur)
-        m.addAction(theme.icon("mini"), "Popup Mini-Player", self.enter_faceplate)
-        m.exec(self.db_badge.mapToGlobal(QPoint(self.db_badge.width() + 6, 0)))
+        self.faceplate.refresh_theme()
+        if self.map is not None:
+            self.map.canvas._invalidate_cache()
+            self.map.canvas.update()
+        self.albums.refresh_theme()
+        self.playlists._reload()
+        self.playlists.update()
+        self.settings_page.refresh()
+        if self.tagger is not None and hasattr(self.tagger, "refresh_theme"):
+            self.tagger.refresh_theme()
+        if self.encoder is not None:
+            self.encoder.open_btn.setIcon(theme.icon("encode", t.accent_fg, size=16))
+        if sys.platform == "win32":
+            dark_title_bar(int(self.winId()), caption=t.titlebar_bgr, enabled=not t.is_light)
+        mode_tag = f" ({t.mode.title()})" if t.supports_mode_toggle else ""
+        self.state.toast.emit(f"Theme: {t.name}{mode_tag}")
 
     def _on_library_changed(self):
         if self.state.db is not None:
             name = self.state.db.path.name
-            if len(name) > 13:
-                name = name[:11] + "…"
-            self.db_badge.setText(f"{name}\n{len(self.state.tracks):,} tracks")
-            self.db_badge.setToolTip(f"{self.state.db.path}\nClick to switch database or reload")
+            self._top_lib_lbl.setText(f"{len(self.state.tracks):,} tracks")
+            self._side_lib_lbl.setText(f"{name[:14]}\n{len(self.state.tracks):,} tracks")
+        elif self.state.folder_roots:
+            name = Path(self.state.folder_roots[0]).name
+            self._top_lib_lbl.setText(f"{len(self.state.tracks):,} tracks")
+            self._side_lib_lbl.setText(f"{name[:14]}\n{len(self.state.tracks):,} tracks")
         else:
-            self.db_badge.setText("NO DB\nClick to open")
+            self._top_lib_lbl.setText("")
+            self._side_lib_lbl.setText("")
         self.welcome.refresh_recent()
+        self.settings_page.refresh()
         self._sync_welcome()
 
     def _sync_welcome(self):
-        if self.state.db is None and self._active_tab not in (self.tagger_tab, self.encoder_tab):
+        open_without_lib = {self.settings_tab}
+        if self.tagger_tab >= 0:
+            open_without_lib.add(self.tagger_tab)
+        if self.encoder_tab >= 0:
+            open_without_lib.add(self.encoder_tab)
+        if not self.state.has_library() and self._active_tab not in open_without_lib:
             self.stack.setCurrentIndex(self.welcome_idx)
             self.mini.setVisible(False)
         else:
@@ -969,7 +1130,7 @@ class MainWindow(QMainWindow):
 
     def _title_track(self, tid):
         t = self.state.tracks.get(tid)
-        self.setWindowTitle((f"{t.title} — {t.artist}" if t.artist else t.title) if t else "MuQ DJ · Player")
+        self.setWindowTitle((f"{t.title} — {t.artist}" if t.artist else t.title) if t else self._base_title)
 
     def nativeEvent(self, kind, message):
         if kind == b"windows_generic_MSG" and self.thumbbar is not None and self.thumbbar.handle(message):
@@ -988,7 +1149,7 @@ class MainWindow(QMainWindow):
 
     def changeEvent(self, e):
         super().changeEvent(e)
-        if e.type() == QEvent.ActivationChange and self.isActiveWindow() and hasattr(self, "encoder"):
+        if e.type() == QEvent.ActivationChange and self.isActiveWindow() and getattr(self, "encoder", None) is not None:
             self.encoder.check_for_changes()
 
     def go(self, i: int):
@@ -996,6 +1157,9 @@ class MainWindow(QMainWindow):
         btn = self.tabs.button(i)
         if btn is not None:
             btn.setChecked(True)
+        tbtn = self.top_tabs.button(i)
+        if tbtn is not None:
+            tbtn.setChecked(True)
         self.state.settings.setValue("last_tab", i)
         self._sync_welcome()
 
@@ -1019,7 +1183,7 @@ class MainWindow(QMainWindow):
                 self.faceplate.close()
             except Exception:
                 pass
-            if hasattr(self.tagger, "shutdown"):
+            if self.tagger is not None and hasattr(self.tagger, "shutdown"):
                 try:
                     self.tagger.shutdown()
                 except Exception:

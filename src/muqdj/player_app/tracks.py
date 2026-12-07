@@ -86,16 +86,19 @@ def track_menu(
     m.addAction(theme.icon("queue"), "Play Next", lambda: state.play_next(ids))
     m.addAction(theme.icon("plus"), "Add to Queue", lambda: state.enqueue(ids))
 
-    m.addSeparator()
-    encoded = state.is_encoded(ids[0])
-    dj = m.addAction(
-        theme.icon("dj", theme.AQUA),
-        "Start DJ from this song" if encoded else "Not encoded yet: no DJ",
-        lambda: state.start_dj(ids[0]),
-    )
-    dj.setEnabled(encoded)
-    if ids[0] == state.current() and encoded:
-        m.addAction(theme.icon("reseed", theme.AQUA), "Reseed the DJ from this song", state.dj_reseed)
+    if state.dj_enabled:
+        m.addSeparator()
+        encoded = state.is_encoded(ids[0])
+        dj = m.addAction(
+            theme.icon("dj", theme.AQUA),
+            "Start DJ from this song" if encoded else "Not encoded yet: no DJ",
+            lambda: state.start_dj(ids[0]),
+        )
+        dj.setEnabled(encoded)
+        if ids[0] == state.current() and encoded:
+            m.addAction(theme.icon("reseed", theme.AQUA), "Reseed the DJ from this song", state.dj_reseed)
+    else:
+        encoded = False
 
     fav = state.is_favorite(ids[0])
     m.addAction(
@@ -130,11 +133,12 @@ def track_menu(
             m.addAction(theme.icon("albums"), "Go to Album", lambda a=alb: state.navigate_album.emit(a))
         if t.artist:
             m.addAction(theme.icon("note"), "Go to Artist", lambda ar=t.artist: state.navigate_artist.emit(ar))
-        map_act = m.addAction(theme.icon("map", theme.AQUA), "Show on Map", lambda tid=ids[0]: state.navigate_map.emit(tid))
-        map_act.setEnabled(encoded)
-        paths = [state.tracks[i].path for i in ids if i in state.tracks]
-        if paths:
-            m.addAction(theme.icon("tag"), "Edit in Tagger…", lambda ps=paths: state.navigate_tagger.emit(ps))
+        if state.dj_enabled:
+            map_act = m.addAction(theme.icon("map", theme.AQUA), "Show on Map", lambda tid=ids[0]: state.navigate_map.emit(tid))
+            map_act.setEnabled(encoded)
+            paths = [state.tracks[i].path for i in ids if i in state.tracks]
+            if paths:
+                m.addAction(theme.icon("tag"), "Edit in Tagger…", lambda ps=paths: state.navigate_tagger.emit(ps))
         m.addSeparator()
         m.addAction(theme.icon("folder"), "Reveal in File Explorer", lambda p=t.path: reveal_in_explorer(p))
         m.addAction("Copy Path", lambda p=t.path: (QApplication.clipboard().setText(p), state.toast.emit("Copied path")))
@@ -238,8 +242,8 @@ class TrackModel(QAbstractTableModel):
             if col == "#":
                 return ">" if playing else (index.row() + 1 if self.show_album else (t.track_no or index.row() + 1))
             if col == "Title":
-                prefix = "♥ " if fav else ""
-                suffix = "  ◦" if not encoded else ""
+                prefix = "★ " if fav else ""
+                suffix = "  ◦" if (self.state.dj_enabled and not encoded) else ""
                 return f"{prefix}{t.title}{suffix}"
             if col == "Artist":
                 return t.artist
@@ -250,7 +254,7 @@ class TrackModel(QAbstractTableModel):
         if role == Qt.ForegroundRole:
             if playing:
                 return QColor(theme.AQUA)
-            if not encoded and col == "Title":
+            if self.state.dj_enabled and not encoded and col == "Title":
                 return QColor(theme.MUTED)
             return QColor(theme.TEXT if col == "Title" else theme.MUTED)
         if role == Qt.FontRole and (col == "Title" or playing):

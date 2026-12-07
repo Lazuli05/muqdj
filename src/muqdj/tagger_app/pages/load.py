@@ -36,15 +36,15 @@ class DropZone(QFrame):
         super().__init__()
         self.setObjectName("Drop")
         self.setAcceptDrops(True)
-        self.setMinimumHeight(216)
+        self.setMinimumHeight(236)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 18, 24, 18)
         lay.setAlignment(Qt.AlignCenter)
         lay.setSpacing(8)
-        ic = label()
-        ic.setPixmap(theme.icon_pixmap("folder", theme.AQUA, 48))
-        ic.setAlignment(Qt.AlignCenter)
-        lay.addWidget(ic)
+        self.folder_ic = label()
+        self.folder_ic.setPixmap(theme.icon_pixmap("folder", theme.AQUA, 46))
+        self.folder_ic.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.folder_ic)
         big = label("DROP MUSIC FOLDERS HERE", "Big")
         big.setAlignment(Qt.AlignCenter)
         lay.addWidget(big)
@@ -54,6 +54,7 @@ class DropZone(QFrame):
             wrap=True,
         )
         sub.setAlignment(Qt.AlignCenter)
+        sub.setMinimumHeight(38)
         lay.addWidget(sub)
         row = QHBoxLayout()
         row.setAlignment(Qt.AlignCenter)
@@ -165,7 +166,7 @@ def _option_block(widget: QWidget, explanation: str, indent: int = 0) -> QWidget
 def _section_divider() -> QFrame:
     sep = QFrame()
     sep.setFixedHeight(1)
-    sep.setStyleSheet(f"background: {theme.EDGE};")
+    sep.setStyleSheet("background: rgba(128, 128, 128, 65);")
     return sep
 
 
@@ -413,6 +414,7 @@ class LoadPage(QWidget):
         self.folder_fmt.setEnabled(self.rename_folder.isChecked())
 
         o = self.options()
+        t = theme.active_theme()
         destructive = (not o.fill_only) or o.replace_cover or o.rename_files or o.rename_folder
         if destructive:
             reasons = []
@@ -422,15 +424,21 @@ class LoadPage(QWidget):
                 reasons.append("replaces covers")
             if o.rename_files or o.rename_folder:
                 reasons.append("renames paths")
-            self.safety_badge.setText("MODIFIES EXISTING: " + ", ".join(reasons).upper())
+            self.safety_badge.setText("Modifies existing: " + ", ".join(reasons))
+            fg = "#9a5600" if t.is_light else "#f5b754"
+            bg = "rgba(210,125,0,28)" if t.is_light else "rgba(245,183,84,24)"
+            bd = "rgba(210,125,0,120)" if t.is_light else "rgba(245,183,84,110)"
             self.safety_badge.setStyleSheet(
-                "color: #f5b754; background: rgba(245,183,84,24); border: 1px solid rgba(245,183,84,110);"
+                f"color: {fg}; background: {bg}; border: 1px solid {bd};"
                 "border-radius: 9px; padding: 2px 10px; font-size: 10px; font-weight: 600;"
             )
         else:
-            self.safety_badge.setText("SAFE · NON-DESTRUCTIVE (ONLY ADDS MISSING DATA)")
+            self.safety_badge.setText("Safe · Non-destructive (only adds missing data)")
+            fg = "#0a7a42" if t.is_light else "#5ef2b6"
+            bg = "rgba(16,160,85,24)" if t.is_light else "rgba(94,242,182,22)"
+            bd = "rgba(16,160,85,110)" if t.is_light else "rgba(94,242,182,90)"
             self.safety_badge.setStyleSheet(
-                "color: #5ef2b6; background: rgba(94,242,182,22); border: 1px solid rgba(94,242,182,90);"
+                f"color: {fg}; background: {bg}; border: 1px solid {bd};"
                 "border-radius: 9px; padding: 2px 10px; font-size: 10px; font-weight: 600;"
             )
 
