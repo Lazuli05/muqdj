@@ -24,43 +24,38 @@ from .pages.settings import SettingsPage
 from .state import PlayerState
 from .taskbar import ThumbBar
 from .tracks import fmt_time
-from .widgets import BlobButton, LcdTelemetryStrip, SeekBar, accent_of, label, placeholder_cover
+from .skins.base import swap_holder
+from .widgets import (BlobButton, LcdTelemetryStrip, NavButton, SeekBar, SkinFrame, VolumeSlider, accent_of, label,
+                      placeholder_cover)
 
 _TEXT_INPUT_TYPES = (QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox)
 
 
-class MiniBar(QFrame):
+class MiniBar(QWidget):
     faceplate_requested = Signal()
 
     def __init__(self, state: PlayerState, go_player):
         super().__init__()
         self.setObjectName("MiniBar")
-        self.setFixedHeight(76)
         self.state = state
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(16, 8, 18, 8)
-        lay.setSpacing(12)
+        self.compact = False
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         self.thumb = QToolButton()
-        self.thumb.setFixedSize(54, 54)
-        self.thumb.setIconSize(QSize(50, 50))
+        self.thumb.setFixedSize(50, 50)
+        self.thumb.setIconSize(QSize(46, 46))
         self.thumb.setCursor(Qt.PointingHandCursor)
-        self.thumb.setStyleSheet(
-            "QToolButton { border: 1px solid rgba(255,255,255,48); border-radius: 10px; background: #0b0e12; }"
-            "QToolButton:hover { border-color: #4fd8ff; }"
-        )
         self.thumb.setToolTip("Open Now Playing")
         self.thumb.clicked.connect(go_player)
-        lay.addWidget(self.thumb)
 
         info = QVBoxLayout()
         info.setContentsMargins(0, 0, 0, 0)
         info.setSpacing(1)
         self.title = label("Nothing playing")
-        self.title.setStyleSheet("font-weight: 600; font-size: 13px;")
         self.artist = label(
             "Press DJ to let the music pick itself" if state.dj_enabled else "Pick a song from Albums or Playlists",
-            "Faint",
         )
         info.addWidget(self.title)
         info.addWidget(self.artist)
@@ -69,20 +64,14 @@ class MiniBar(QFrame):
         box.setFixedWidth(240)
         box.setCursor(Qt.PointingHandCursor)
         box.mouseReleaseEvent = lambda e: go_player() if e.button() == Qt.LeftButton else None
-        lay.addWidget(box)
 
-        lay.addWidget(Transport(state, big=False))
-
-        self.pos = label("0:00", "Faint")
+        self.transport = Transport(state, big=False)
+        self.pos = label("0:00")
         self.seek = SeekBar()
-        self.dur = label("0:00", "Faint")
-        lay.addWidget(self.pos)
-        lay.addWidget(self.seek, 1)
-        lay.addWidget(self.dur)
+        self.dur = label("0:00")
 
         self.heart = BlobButton("heart", 32, checkable=True, tip="Favorite track (F)")
         self.heart.clicked.connect(lambda: state.toggle_favorite())
-        lay.addWidget(self.heart)
 
         self.mute_btn = QToolButton()
         self.mute_btn.setFixedSize(26, 26)
@@ -90,17 +79,13 @@ class MiniBar(QFrame):
         self.mute_btn.setToolTip("Mute / Unmute (M)")
         self.mute_btn.setStyleSheet("QToolButton { border: none; background: transparent; }")
         self.mute_btn.clicked.connect(state.toggle_mute)
-        self.vol = QSlider(Qt.Horizontal)
-        self.vol.setRange(0, 100)
-        self.vol.setFixedWidth(74)
-        self.vol.setCursor(Qt.PointingHandCursor)
+        self.vol = VolumeSlider()
         self.vol.setValue(int(round(state.volume * 100)))
         self.vol.valueChanged.connect(lambda v: state.set_volume(v / 100.0))
         self.mini_btn = BlobButton("mini", 32, tip="Popup Mini-Player")
         self.mini_btn.clicked.connect(self.faceplate_requested.emit)
-        lay.addWidget(self.mute_btn)
-        lay.addWidget(self.vol)
-        lay.addWidget(self.mini_btn)
+        self._parts = (self.thumb, self.info_box, self.transport, self.pos, self.seek, self.dur, self.heart,
+                       self.mute_btn, self.vol, self.mini_btn)
 
         state.position_changed.connect(
             lambda ms: (not self.seek.isSliderDown() and self.seek.setValue(ms), self.pos.setText(fmt_time(ms / 1000)))
@@ -111,21 +96,43 @@ class MiniBar(QFrame):
         self.seek.seeked.connect(state.seek)
         state.track_changed.connect(self._track)
         state.covers.ready.connect(self._cover_ready)
+        self.apply_skin()
         self._sync_volume(state.volume, state.muted)
         self._thumb()
 
+    def apply_skin(self):
+        sk = theme.skin()
+        self.setFixedHeight(sk.minibar_height)
+        for w in self._parts:
+            w.setParent(self)
+            w.show()
+        self.seek.setFixedHeight(sk.seek_height)
+        self.vol.apply_skin()
+        holder = QWidget()
+        sk.layout_minibar(self, holder, self.compact)
+        swap_holder(self, holder)
+        sk.style_minibar(self)
+        self.pos.setVisible(not self.compact)
+        self.dur.setVisible(not self.compact)
+        self.vol.setVisible(not self.compact)
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        theme.skin().frame(p, self, "minibar")
+
     def refresh_theme(self):
-        t = theme.active_theme()
-        self.thumb.setStyleSheet(
-            f"QToolButton {{ border: 1px solid {t.edge}; border-radius: 10px; background: {t.panel}; }}"
-            f"QToolButton:hover {{ border-color: {t.accent}; }}"
-        )
+        self.apply_skin()
         self._sync_volume(self.state.volume, self.state.muted)
+        self._thumb()
         self.seek.update()
         self.update()
 
     def set_compact(self, compact: bool):
-        self.info_box.setFixedWidth(155 if compact else 250)
+        self.compact = compact
+        self.info_box.setFixedWidth(155 if compact else 240)
         self.pos.setVisible(not compact)
         self.dur.setVisible(not compact)
         self.vol.setVisible(not compact)
@@ -136,8 +143,10 @@ class MiniBar(QFrame):
         self.vol.blockSignals(True)
         self.vol.setValue(int(round(vol * 100)))
         self.vol.blockSignals(False)
+        self.vol.update()
         ic = "mute" if (muted or vol <= 0.001) else "volume"
-        self.mute_btn.setIcon(theme.icon(ic, "#ff7a8a" if muted else theme.MUTED, size=16))
+        _, sub = theme.skin().frame_ink("minibar")
+        self.mute_btn.setIcon(theme.icon(ic, "#ff5a6e" if muted else sub.name(), size=16))
 
     def _sync_heart(self):
         fav = self.state.is_favorite(self.state.current())
@@ -170,7 +179,18 @@ class MiniBar(QFrame):
                 self.thumb.setIcon(theme.icon("dj" if self.state.dj_enabled else "player", theme.AQUA, size=26))
                 return
         self.thumb.setIcon(QIcon(QPixmap.fromImage(img)))
-        self.seek.set_accent(accent_of(img))
+        acc = accent_of(img) if theme.skin().accent_from_cover else QColor(theme.active_theme().accent)
+        self.seek.set_accent(acc)
+        self.vol.accent = acc
+
+
+class Backdrop(QWidget):
+    """Window background: the skin's painted scenery, cached per size."""
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        sk = theme.skin()
+        p.drawPixmap(0, 0, sk.backdrop_pixmap(self.width(), self.height(), self.devicePixelRatioF()))
 
 
 class Toast(QFrame):
@@ -178,6 +198,7 @@ class Toast(QFrame):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self.setObjectName("Toast")
         self.refresh_theme()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(18, 7, 14, 7)
@@ -198,7 +219,7 @@ class Toast(QFrame):
     def refresh_theme(self):
         t = theme.active_theme()
         self.setStyleSheet(
-            f"QFrame {{ background: {t.aqua_gloss_css}; border: 1px solid {t.btn_on_border}; border-radius: 17px; }}"
+            f"#Toast {{ background: {t.aqua_gloss_css}; border: 1px solid {t.btn_on_border}; border-radius: 17px; }}"
             f"QLabel {{ color: {t.accent_fg}; font-weight: 700; letter-spacing: 0.2px; background: transparent; }}"
             f"QPushButton {{ background: rgba(0, 0, 0, 65); color: {t.accent_fg}; border: 1px solid rgba(255,255,255,60);"
             " border-radius: 10px; padding: 3px 10px; font-size: 10px; font-weight: 700; }"
@@ -217,8 +238,11 @@ class Toast(QFrame):
         if p is None or not self.isVisible():
             return
         self.adjustSize()
-        x = max(12, (p.width() - self.width()) // 2)
-        y = max(12, p.height() - self.height() - 96)
+        sk = theme.skin()
+        x = max(12, p.width() - self.width() - 24)
+        y = 18
+        if sk.nav == "top":
+            y = sk.top_height + (sk.minibar_height if sk.minibar_top else 0) + 12
         self.move(x, y)
 
     def show_text(self, text: str):
@@ -650,38 +674,26 @@ class MainWindow(QMainWindow):
         self.compact: bool | None = None
         self._closed = False
 
-        root = QWidget()
+        root = Backdrop()
         root.setObjectName("Root")
         self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
+        self.outer = outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        t_cur = theme.active_theme()
-
-        # --- Adaptive Top Navigation Bar (Top Text Bar for Apple; Top Pill Bar for Liquid Metal / Aero / Pink) ---
-        self.top_nav = QFrame()
-        self.top_nav.setObjectName("TopNavBar")
-        self.top_nav.setFixedHeight(60)
-        tnl = QHBoxLayout(self.top_nav)
-        tnl.setContentsMargins(20, 6, 20, 6)
+        self.top_nav = SkinFrame("nav_top")
+        self._top_nav_layout = tnl = QHBoxLayout(self.top_nav)
+        tnl.setContentsMargins(18, 0, 18, 0)
         tnl.setSpacing(10)
-        self._top_nav_layout = tnl
-
         self._top_logo = label()
-        self._top_logo.setPixmap(theme.icon_pixmap(self._brand_icon, t_cur.accent, 26))
         self._top_brand = label(self._brand_text, "Brand")
         tnl.addWidget(self._top_logo)
         tnl.addWidget(self._top_brand)
-        tnl.addSpacing(12)
-        tnl.addStretch(1)
-
-        self.top_tabs = QButtonGroup(self)
+        tnl.addSpacing(18)
         self._top_tab_row = QHBoxLayout()
-        self._top_tab_row.setSpacing(6)
+        self._top_tab_row.setSpacing(4)
         tnl.addLayout(self._top_tab_row)
         tnl.addStretch(1)
-
         self._top_lib_lbl = label("", "Faint")
         tnl.addWidget(self._top_lib_lbl)
         outer.addWidget(self.top_nav)
@@ -690,14 +702,11 @@ class MainWindow(QMainWindow):
         main.setSpacing(0)
         outer.addLayout(main, 1)
 
-        self.side = side = QFrame()
-        side.setObjectName("Sidebar")
-        side.setFixedWidth(112)
+        self.side = side = SkinFrame("nav_side")
         self._side_layout = sl = QVBoxLayout(side)
-        sl.setContentsMargins(14, 18, 14, 14)
-        sl.setSpacing(9)
+        sl.setContentsMargins(10, 18, 10, 14)
+        sl.setSpacing(4)
         self._logo = label()
-        self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t_cur.accent, 38))
         self._logo.setAlignment(Qt.AlignCenter)
         sl.addWidget(self._logo)
         self._brand1 = label(self._brand_text, "Brand")
@@ -706,7 +715,10 @@ class MainWindow(QMainWindow):
         self._brand2.setAlignment(Qt.AlignCenter)
         sl.addWidget(self._brand1)
         sl.addWidget(self._brand2)
-        sl.addSpacing(14)
+        sl.addSpacing(16)
+        self._side_tab_col = QVBoxLayout()
+        self._side_tab_col.setSpacing(4)
+        sl.addLayout(self._side_tab_col)
 
         self.stack = QStackedWidget()
         self.tabs = QButtonGroup(self)
@@ -749,30 +761,11 @@ class MainWindow(QMainWindow):
         tabs.append(("SETTINGS", "Settings", "settings", self.settings_page))
         self._tab_specs = tabs
 
+        self.top_tabs = self.tabs
         for i, (short_name, full_name, ic, page) in enumerate(tabs):
-            b = QToolButton()
-            b.setObjectName("SideTab")
-            b.setText(short_name)
-            b.setIcon(theme.icon(ic, t_cur.muted, t_cur.accent_fg, 24))
-            b.setIconSize(QSize(24, 24))
-            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFixedSize(84, 70)
+            b = NavButton(full_name if i != 0 else "Now Playing", short_name.title() if short_name != "PLAYER" else "Player", ic)
+            b.index = i
             self.tabs.addButton(b, i)
-            sl.addWidget(b, 0, Qt.AlignHCenter)
-
-            tb = QToolButton()
-            tb.setObjectName("TopNavTab")
-            tb.setText(" " + (full_name if i != 0 else "Player"))
-            tb.setIcon(theme.icon(ic, t_cur.muted, t_cur.accent_fg, 16))
-            tb.setIconSize(QSize(16, 16))
-            tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            tb.setCheckable(True)
-            tb.setCursor(Qt.PointingHandCursor)
-            self.top_tabs.addButton(tb, i)
-            self._top_tab_row.addWidget(tb)
-
             self.stack.addWidget(page)
 
         self.welcome = WelcomeOverlay(state)
@@ -793,9 +786,7 @@ class MainWindow(QMainWindow):
         self.settings_page.visualizer_changed.connect(self._set_visualizer_style)
 
         self.tabs.button(0).setChecked(True)
-        self.top_tabs.button(0).setChecked(True)
         self.tabs.idClicked.connect(self.go)
-        self.top_tabs.idClicked.connect(self.go)
         sl.addStretch(1)
 
         self._side_lib_lbl = label("", "Faint")
@@ -805,12 +796,12 @@ class MainWindow(QMainWindow):
 
         main.addWidget(side)
         main.addWidget(self.stack, 1)
-        self._apply_nav_shell()
 
         self.mini = MiniBar(state, lambda: self.go(self.player_tab))
         self.mini.faceplate_requested.connect(self.enter_faceplate)
         self.player.faceplate_requested.connect(self.enter_faceplate)
         outer.addWidget(self.mini)
+        self._apply_nav_shell()
 
         self.faceplate = FaceplateMiniWindow(state)
         self.faceplate.restore_requested.connect(self.exit_faceplate)
@@ -1000,72 +991,29 @@ class MainWindow(QMainWindow):
             self.state.toast.emit("No music library loaded yet")
 
     def _apply_nav_shell(self):
-        """Adapt the window's navigation shell to the active theme (4 distinct structural modes)."""
+        sk = theme.skin()
         t = theme.active_theme()
-        use_top_text = t.nav_mode == "top_text_bar"
-        use_top = t.nav_mode in ("top_bar", "top_text_bar")
-        use_list = t.nav_mode == "left_list"
+        use_top = sk.nav == "top"
         self.top_nav.setVisible(use_top)
         self.side.setVisible(not use_top)
-
-        self._top_logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 22 if use_top_text else 26))
-        self._top_brand.setText(self._brand_text)
-        self.top_nav.setFixedHeight(46 if use_top_text else 60)
-        self._top_nav_layout.setContentsMargins(18, 4 if use_top_text else 7, 18, 4 if use_top_text else 7)
-        self._top_tab_row.setSpacing(4 if use_top_text else 7)
-
-        for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
-            tb = self.top_tabs.button(i)
-            if tb is not None:
-                if use_top_text:
-                    # 2000s-2010s OS X top text menu bar with classic multi-colored icons!
-                    tb.setObjectName("AppleTextTab")
-                    tb.setText(" " + (full_name if i != 0 else "Player"))
-                    ic_col = theme.APPLE_ICON_COLORS.get(ic, t.accent)
-                    tb.setIcon(theme.icon(ic, ic_col, t.accent_fg, 15))
-                    tb.setIconSize(QSize(15, 15))
-                else:
-                    tb.setObjectName("TopNavTab")
-                    tb.setText(" " + (full_name if i != 0 else "Player"))
-                    tb.setIcon(theme.icon(ic, t.muted, t.accent_fg, 16))
-                    tb.setIconSize(QSize(16, 16))
-                tb.style().unpolish(tb)
-                tb.style().polish(tb)
-
-        if use_list:
-            # Modern flat KDE Breeze left sidebar
-            self.side.setFixedWidth(188)
-            self._side_layout.setContentsMargins(12, 18, 12, 14)
-            self._side_layout.setSpacing(4)
-            self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 26))
-            for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
-                btn = self.tabs.button(i)
-                if btn is not None:
-                    btn.setObjectName("MacSideTab")
-                    btn.setText("  " + full_name)
-                    btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-                    btn.setIconSize(QSize(17, 17))
-                    btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 17))
-                    btn.setFixedSize(164, 36)
-                    btn.style().unpolish(btn)
-                    btn.style().polish(btn)
+        self.top_nav.setFixedHeight(sk.top_height)
+        self.side.setFixedWidth(sk.side_width)
+        row = self._top_tab_row if use_top else self._side_tab_col
+        for i in range(len(self._tab_specs)):
+            b = self.tabs.button(i)
+            b.setParent(self.top_nav if use_top else self.side)
+            row.addWidget(b, 0, Qt.AlignVCenter if use_top else Qt.AlignHCenter)
+            w, h = sk.nav_button_size(b)
+            b.setFixedSize(w, h)
+            b.show()
+        sk.style_nav(self)
+        self.outer.removeWidget(self.mini)
+        if sk.minibar_top:
+            self.outer.insertWidget(1, self.mini)
         else:
-            # Business-casual Y2K Tuner vertical tile rail
-            self.side.setFixedWidth(112)
-            self._side_layout.setContentsMargins(14, 18, 14, 14)
-            self._side_layout.setSpacing(8)
-            self._logo.setPixmap(theme.icon_pixmap(self._brand_icon, t.accent, 36))
-            for i, (short_name, full_name, ic, _) in enumerate(self._tab_specs):
-                btn = self.tabs.button(i)
-                if btn is not None:
-                    btn.setObjectName("SideTab")
-                    btn.setText(short_name)
-                    btn.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-                    btn.setIconSize(QSize(22, 22))
-                    btn.setIcon(theme.icon(ic, t.muted, t.accent_fg, 22))
-                    btn.setFixedSize(84, 64)
-                    btn.style().unpolish(btn)
-                    btn.style().polish(btn)
+            self.outer.addWidget(self.mini)
+        self.top_nav.update()
+        self.side.update()
 
     def _apply_theme(self, theme_id: str, mode: str | None = None):
         key = theme.set_theme(theme_id, mode)
@@ -1081,6 +1029,8 @@ class MainWindow(QMainWindow):
         self.toast.refresh_theme()
         self.player.refresh_theme()
         self.mini.refresh_theme()
+        self._sync_welcome()
+        self.centralWidget().update()
         self.faceplate.refresh_fonts()
         self.faceplate.refresh_theme()
         if self.map is not None:
@@ -1126,7 +1076,7 @@ class MainWindow(QMainWindow):
             self.mini.setVisible(False)
         else:
             self.stack.setCurrentIndex(self._active_tab)
-            self.mini.setVisible(self._active_tab != self.player_tab)
+            self.mini.setVisible(self._active_tab != self.player_tab or not theme.skin().console_on_player)
 
     def _title_track(self, tid):
         t = self.state.tracks.get(tid)
@@ -1157,9 +1107,6 @@ class MainWindow(QMainWindow):
         btn = self.tabs.button(i)
         if btn is not None:
             btn.setChecked(True)
-        tbtn = self.top_tabs.button(i)
-        if tbtn is not None:
-            tbtn.setChecked(True)
         self.state.settings.setValue("last_tab", i)
         self._sync_welcome()
 

@@ -116,6 +116,8 @@ class ThemeSpec:
     icon_stroke: float = 1.7
     icon_variant: str = "standard"
     swatch: tuple[str, str, str] = ("#1b1e20", "#232629", "#3daee9")
+    title_family: str = ""
+    title_weight: int = 600
 
 
 _APPLE_LIGHT = ThemeSpec(
@@ -128,8 +130,10 @@ _APPLE_LIGHT = ThemeSpec(
     supports_mode_toggle=True,
     mode="light",
     titlebar_bgr=0x00ECE8E4,
-    body_family="Segoe UI",
-    display_family="Segoe UI Semibold",
+    body_family="Lucida Grande, Lucida Sans Unicode",
+    display_family="Lucida Grande, Lucida Sans Unicode",
+    title_family="Lucida Grande, Lucida Sans Unicode",
+    title_weight=700,
     bg_top="#f7f8fa",
     bg_bottom="#e7eaef",
     panel="#f0f2f5",
@@ -267,6 +271,8 @@ _LIQUID_DARK = ThemeSpec(
     titlebar_bgr=0x00464340,
     body_family="Bahnschrift",
     display_family="Michroma",
+    title_family="Exo 2",
+    title_weight=800,
     bg_top="#46494f",
     bg_bottom="#2b2e33",
     panel="#cfd6df",
@@ -354,18 +360,20 @@ THEMES: dict[str, ThemeSpec] = {
         supports_mode_toggle=False,
         mode="dark",
         titlebar_bgr=0x00201E1B,
-        body_family="Segoe UI",
-        display_family="Segoe UI Semibold",
-        bg_top="#1b1e20",
-        bg_bottom="#1b1e20",
-        panel="#232629",
-        edge="#31363b",
-        edge_light="#454c54",
-        text="#eff0f1",
-        muted="#a1a9b1",
-        faint="#6f7882",
-        accent="#3daee9",
-        accent_deep="#1d86be",
+        body_family="Segoe UI Variable, Segoe UI",
+        display_family="Segoe UI Variable, Segoe UI",
+    title_family="Segoe UI Variable, Segoe UI",
+    title_weight=600,
+        bg_top='#202326',
+        bg_bottom='#202326',
+        panel='#18191c',
+        edge='#34383d',
+        edge_light='#4a5056',
+        text='#fcfcfc',
+        muted='#a3abb3',
+        faint='#6e767e',
+        accent='#3daee9',
+        accent_deep='#2a8bc4',
         accent_fg="#ffffff",
         sidebar_grad="#232629",
         sidebar_border="#31363b",
@@ -382,9 +390,9 @@ THEMES: dict[str, ThemeSpec] = {
         faceplate_top="#3a4047",
         popover_bg="#232629",
         menu_bg="#232629",
-        input_bg="#1b1e20",
-        input_border="#3a4047",
-        input_bottom="#3a4047",
+        input_bg='#141517',
+        input_border='#3b4046',
+        input_bottom='#3b4046',
         table_alt="rgba(255,255,255,6)",
         table_sel="rgba(61,174,233,52)",
         list_hover="rgba(255,255,255,12)",
@@ -395,7 +403,7 @@ THEMES: dict[str, ThemeSpec] = {
         btn_down=("#1f2326", "#1f2326", "#1f2326", "#1f2326"),
         btn_on=("#3daee9", "#3daee9", "#2980b9", "#2980b9"),
         btn_disabled=("#25292d", "#25292d", "#25292d", "#25292d"),
-        btn_border="#3f464e",
+        btn_border='#3b4046',
         btn_on_border="#5bc0f5",
         btn_fg="#eff0f1",
         btn_on_fg="#ffffff",
@@ -431,18 +439,20 @@ THEMES: dict[str, ThemeSpec] = {
         supports_mode_toggle=False,
         mode="light",
         titlebar_bgr=0x00F1F0EF,
-        body_family="Segoe UI",
-        display_family="Segoe UI Semibold",
-        bg_top="#eff0f1",
-        bg_bottom="#eff0f1",
-        panel="#fcfcfc",
-        edge="#d0d4d8",
+        body_family="Segoe UI Variable, Segoe UI",
+        display_family="Segoe UI Variable, Segoe UI",
+    title_family="Segoe UI Variable, Segoe UI",
+    title_weight=600,
+        bg_top='#eff0f1',
+        bg_bottom='#eff0f1',
+        panel='#ffffff',
+        edge='#cdd1d5',
         edge_light="#ffffff",
-        text="#232629",
-        muted="#5b636b",
-        faint="#7f8891",
-        accent="#2980b9",
-        accent_deep="#1b6698",
+        text='#232629',
+        muted='#5d666f',
+        faint='#8a929a',
+        accent='#3daee9',
+        accent_deep='#1e7fbf',
         accent_fg="#ffffff",
         sidebar_grad="#e3e5e7",
         sidebar_border="#cdd1d6",
@@ -510,8 +520,10 @@ THEMES: dict[str, ThemeSpec] = {
         supports_mode_toggle=False,
         mode="dark",
         titlebar_bgr=0x00120E0D,
-        body_family="Segoe UI",
+        body_family="Bahnschrift",
         display_family="Michroma",
+    title_family="Exo 2",
+    title_weight=600,
         bg_top="#161b22",
         bg_bottom="#06080b",
         panel="#12161c",
@@ -587,8 +599,10 @@ THEMES: dict[str, ThemeSpec] = {
         supports_mode_toggle=False,
         mode="light",
         titlebar_bgr=0x00F4E2FF,
-        body_family="Trebuchet MS",
-        display_family="Trebuchet MS",
+        body_family="Candara",
+        display_family="Segoe Print",
+    title_family="Segoe Print",
+    title_weight=700,
         bg_top="#fff8fb",
         bg_bottom="#ffd9ea",
         panel="#ffecf4",
@@ -665,7 +679,9 @@ THEMES: dict[str, ThemeSpec] = {
         mode="light",
         titlebar_bgr=0x00FCEFD8,
         body_family="Segoe UI",
-        display_family="Segoe UI Semibold",
+        display_family="Segoe UI",
+    title_family="Segoe UI",
+    title_weight=300,
         bg_top="#e6faff",
         bg_bottom="#76cdf2",
         panel="#d7f3ff",
@@ -845,15 +861,39 @@ def load_fonts():
         QFontDatabase.addApplicationFont(str(f))
 
 
+def families(spec: str, *fallback: str) -> list[str]:
+    out = [s.strip() for s in spec.split(",") if s.strip()]
+    return out + [f for f in fallback if f not in out]
+
+
+def qss_families(spec: str) -> str:
+    return ", ".join(f'"{f}"' for f in families(spec, "Segoe UI")) + ", sans-serif"
+
+
+def skin():
+    from .skins import get
+    return get(active_theme().id)
+
+
 def display_font(px: int, spacing: float = 1.0) -> QFont:
     load_fonts()
     t = active_theme()
     f = QFont()
-    f.setFamilies([t.display_family, "Segoe UI Semibold", "Bahnschrift", "sans-serif"])
+    f.setFamilies(families(t.display_family, "Segoe UI", "sans-serif"))
     f.setPixelSize(px)
-    f.setLetterSpacing(QFont.AbsoluteSpacing, spacing if t.display_family == "Michroma" else min(0.8, spacing))
     if t.display_family == "Michroma":
+        f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
         f.setCapitalization(QFont.AllUppercase)
+    return _apply_crisp_aa(f)
+
+
+def title_font(px: int, weight=None) -> QFont:
+    load_fonts()
+    t = active_theme()
+    f = QFont()
+    f.setFamilies(families(t.title_family or t.display_family, "Segoe UI", "sans-serif"))
+    f.setPixelSize(px)
+    f.setWeight(QFont.Weight(t.title_weight) if weight is None or t.title_family else weight)
     return _apply_crisp_aa(f)
 
 
@@ -865,7 +905,7 @@ def body_font(px: int, weight=QFont.Normal) -> QFont:
     load_fonts()
     t = active_theme()
     f = QFont()
-    f.setFamilies([t.body_family, "Segoe UI", "Noto Sans", "sans-serif"])
+    f.setFamilies(families(t.body_family, "Segoe UI", "sans-serif"))
     f.setPixelSize(px)
     f.setWeight(weight)
     return _apply_crisp_aa(f)
@@ -875,7 +915,7 @@ def ui_font() -> QFont:
     load_fonts()
     t = active_theme()
     f = QFont()
-    f.setFamilies([t.body_family, "Segoe UI", "Noto Sans", "sans-serif"])
+    f.setFamilies(families(t.body_family, "Segoe UI", "sans-serif"))
     f.setPointSizeF(10)
     return _apply_crisp_aa(f)
 
@@ -883,8 +923,8 @@ def ui_font() -> QFont:
 def build_stylesheet() -> str:
     """Generate the full QSS stylesheet for the currently active ThemeSpec."""
     t = active_theme()
-    disp = f'"{t.display_family}", "Segoe UI Semibold", sans-serif'
-    body = f'"{t.body_family}", "Segoe UI", sans-serif'
+    disp = qss_families(t.display_family)
+    body = qss_families(t.body_family)
     slider_groove_bg = "rgba(0,0,0,42)" if t.is_light else "rgba(4,7,11,200)"
     slider_groove_bd = "rgba(255,255,255,190)" if t.is_light else "rgba(255,255,255,24)"
     tab_bd = t.edge if t.is_light else ("#3f464e" if not t.glossy else "#38414e")
@@ -907,7 +947,7 @@ def build_stylesheet() -> str:
     return f"""
 * {{ outline: none; }}
 QWidget {{ color: {t.text}; background: transparent; selection-background-color: {t.accent_deep}; selection-color: white; }}
-#Root {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.bg_top}, stop:1 {t.bg_bottom}); }}
+#Root {{ background: transparent; }}
 QToolTip {{ background: {t.tooltip_bg}; color: {t.text}; border: 1px solid {t.edge}; padding: 5px 9px; border-radius: 8px; font-size: 11px; }}
 
 #Sidebar {{ background: {t.sidebar_grad}; border-right: 1px solid {t.sidebar_border}; }}
@@ -975,7 +1015,7 @@ QLineEdit:focus {{ border-color: {t.accent}; }}
 #Console {{ background: {t.console_bg}; border: 1px solid {t.console_border}; border-top-color: {t.console_top}; border-radius: {t.console_radius}px; }}
 #FlatConsole {{ background: {t.console_bg}; border: none; border-top: 1px solid {t.console_border}; border-radius: 0px; }}
 #Popover {{ background: {t.popover_bg}; border: 1px solid {t.edge_light}; border-top-color: {tab_on_top}; border-radius: {card_rad}px; }}
-#MiniBar {{ background: {t.minibar_bg}; border-top: 1px solid {t.minibar_border}; }}
+
 
 QTableView, QListView, QTreeView {{ background: transparent; border: none; gridline-color: transparent; }}
 QTableView::item, QTreeView::item {{ padding: 0 10px; border: none; }}
@@ -1038,7 +1078,7 @@ QPushButton#LinkBtn:hover {{ text-decoration: underline; }}
 
 QProgressBar#AquaBar {{ background: {slider_groove_bg}; border: 1px solid {t.edge}; border-radius: 5px; height: 10px; color: transparent; }}
 QProgressBar#AquaBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t.accent_deep}, stop:1 {t.accent}); }}
-"""
+""" + skin().extra_qss()
 
 
 STYLESHEET = build_stylesheet()
@@ -1125,9 +1165,8 @@ def _screen_ratio() -> float:
 
 @lru_cache(maxsize=1024)
 def _render_icon(name: str, colour: str, size: int, ratio: float, stroke: float = 1.8, variant: str = "tuner") -> QPixmap:
-    glyph = _PINK_ICONS.get(name, _ICONS[name]) if variant == "pink" else _ICONS[name]
-    join = "miter" if variant == "liquid" else "round"
-    cap = "square" if variant == "liquid" else "round"
+    glyph = skin().glyph(name) or _ICONS[name]
+    join = cap = "round"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{colour}" '
            f'stroke-width="{stroke}" stroke-linecap="{cap}" stroke-linejoin="{join}">{glyph}</svg>').replace("currentColor", colour)
     px = QPixmap(round(size * ratio), round(size * ratio))
@@ -1142,13 +1181,13 @@ def _render_icon(name: str, colour: str, size: int, ratio: float, stroke: float 
 
 def icon_pixmap(name: str, colour: str | None = None, size: int = 18, ratio: float | None = None) -> QPixmap:
     t = active_theme()
-    col = colour or (APPLE_ICON_COLORS.get(name, t.text) if t.icon_variant == "apple" else t.text)
-    return _render_icon(name, col, size, round(ratio or _screen_ratio(), 2), t.icon_stroke, t.icon_variant)
+    col = colour or skin().icon_colour(name) or t.text
+    return _render_icon(name, col, size, round(ratio or _screen_ratio(), 2), t.icon_stroke, t.id)
 
 
 def icon(name: str, colour: str | None = None, checked: str | None = None, size: int = 18) -> QIcon:
     t = active_theme()
-    off_col = colour if colour is not None else (APPLE_ICON_COLORS.get(name, t.text) if t.icon_variant == "apple" else t.text)
+    off_col = colour if colour is not None else (skin().icon_colour(name) or t.text)
     on_col = checked or off_col
     ic = QIcon()
     ic.addPixmap(icon_pixmap(name, off_col, size), QIcon.Normal, QIcon.Off)

@@ -13,9 +13,8 @@ from ...core.dj import DJ_PRESETS, DJPickReason, DJSettings
 from .. import theme
 from ..state import PlayerState
 from ..tracks import fmt_time, track_menu
-from ..widgets import (BeatMeter, BlobButton, CoverArt, LiquidChromePod, LiquidMergedConsole,
-                       LyricsView, PolaroidCoverFrame, SeekBar, SmoothScroll, Visualizer,
-                       accent_of, label, shade)
+from ..widgets import (BeatMeter, BlobButton, CoverArt, LyricsView, SeekBar, SkinFrame, SmoothScroll, Visualizer,
+                       VolumeSlider, accent_of, label, shade)
 
 KNOBS = [
     ("variety", "VARIETY", "Safe picks", "Adventurous",
@@ -281,6 +280,9 @@ class Transport(QWidget):
         self.tune = BlobButton("tune", s - 10, tip="DJ & audio settings: presets, crossfade, ReplayGain")
         self.heart = BlobButton("heart", s - 10, checkable=True, tip="Favorite track (F)")
         self._big = big
+        self.play.role = "play"
+        self.back.role = "skip"
+        self.next.role = "skip"
 
         if big:
             lay.setSpacing(0)
@@ -986,82 +988,6 @@ class FlippableCover(QWidget):
         p.drawPixmap(0, 0, snap)
 
 
-class _AdaptiveConsole(QFrame):
-    """Playback console that renders as a QSS dock/bar normally, or as a fused 3D Liquid Metal blobject."""
-
-    def __init__(self):
-        super().__init__()
-        self._transport: Transport | None = None
-        self._seek: SeekBar | None = None
-
-    def bind_controls(self, seek: SeekBar, transport: Transport):
-        self._seek = seek
-        self._transport = transport
-
-    def paintEvent(self, e):
-        t = theme.active_theme()
-        if t.id != "liquid_metal":
-            super().paintEvent(e)
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = float(self.width()), float(self.height())
-        if w < 80 or h < 50:
-            return
-        # Position the upper 3D silver timeline bar cleanly around the SeekBar row
-        if self._seek is not None and self._seek.isVisible():
-            sp = self._seek.mapTo(self, QPoint(0, self._seek.height() // 2))
-            bar_cy = float(sp.y())
-        else:
-            bar_cy = 24.0
-        bar_h = 38.0
-        bar_r = QRectF(4.0, max(2.0, bar_cy - bar_h / 2.0), w - 8.0, bar_h)
-
-        merged = QPainterPath()
-        merged.addRoundedRect(bar_r, bar_h / 2.0, bar_h / 2.0)
-
-        # Fuse 3 protruding 3D chrome spheres dynamically behind Prev / Play-Pause / Next!
-        if self._transport is not None and self._transport.isVisible():
-            for btn, pad in (
-                (self._transport.play, 7.0),
-                (self._transport.back, 6.0),
-                (self._transport.next, 6.0),
-            ):
-                if btn.isVisible():
-                    c = btn.mapTo(self, btn.rect().center())
-                    rad = max(btn.width(), btn.height()) / 2.0 + pad
-                    sp_path = QPainterPath()
-                    sp_path.addEllipse(QPointF(float(c.x()), float(c.y())), rad, rad)
-                    merged = merged.united(sp_path)
-
-        # Soft studio drop shadow
-        p.save()
-        p.translate(0.0, 3.5)
-        p.fillPath(merged, QColor(0, 0, 0, 72 if t.mode == "dark" else 42))
-        p.restore()
-
-        # Seamless 3D brushed liquid-silver gradient across the merged blobject
-        g = QLinearGradient(0.0, bar_r.top(), 0.0, h)
-        g.setColorAt(0.0, QColor("#ffffff"))
-        g.setColorAt(0.22, QColor("#dde4ee"))
-        g.setColorAt(0.48, QColor("#b7c2d0"))
-        g.setColorAt(0.76, QColor("#d4dde8"))
-        g.setColorAt(1.0, QColor("#f0f5fa"))
-        p.fillPath(merged, g)
-
-        # Specular top reflection ribbon along the timeline pill
-        gloss = QPainterPath()
-        gr = QRectF(bar_r.left() + 20.0, bar_r.top() + 3.0, max(0.0, bar_r.width() - 40.0), bar_h * 0.42)
-        gloss.addRoundedRect(gr, gr.height() / 2.0, gr.height() / 2.0)
-        gg = QLinearGradient(gr.topLeft(), gr.bottomLeft())
-        gg.setColorAt(0.0, QColor(255, 255, 255, 205))
-        gg.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.fillPath(gloss, gg)
-
-        p.setPen(QPen(QColor("#5f6b7c"), 1.4))
-        p.drawPath(merged)
-
-
 class NowPlayingPage(QWidget):
     faceplate_requested = Signal()
 
@@ -1137,29 +1063,13 @@ class NowPlayingPage(QWidget):
         self.apple_lyrics_bar.hide()
 
         self._apple_right_stack: QStackedWidget | None = None
+        self._specs_pod: QWidget | None = None
         self.compact: bool | None = None
-        self._layout_theme: str | None = None
         self.body: QWidget | None = None
 
-        self.console = console = _AdaptiveConsole()
-        console.setObjectName("Console")
-        cl = QVBoxLayout(console)
-        cl.setContentsMargins(28, 12, 28, 12)
-        cl.setSpacing(6)
-        bar = QHBoxLayout()
-        bar.setSpacing(12)
         self.pos = QLabel("0:00")
         self.dur = QLabel("0:00")
-        for lbl in (self.pos, self.dur):
-            lbl.setFont(theme.display_font(10, 1.0))
-            lbl.setStyleSheet(f"color: {theme.MUTED};")
-            lbl.setFixedWidth(60)
-        self.pos.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.seek = SeekBar()
-        bar.addWidget(self.pos)
-        bar.addWidget(self.seek, 1)
-        bar.addWidget(self.dur)
-        cl.addLayout(bar)
 
         self.mute_btn = QToolButton()
         self.mute_btn.setFixedSize(28, 28)
@@ -1168,10 +1078,7 @@ class NowPlayingPage(QWidget):
         self.mute_btn.setStyleSheet("QToolButton { border: none; background: transparent; }")
         self.mute_btn.clicked.connect(state.toggle_mute)
 
-        self.vol = QSlider(Qt.Horizontal)
-        self.vol.setRange(0, 100)
-        self.vol.setFixedWidth(100)
-        self.vol.setCursor(Qt.PointingHandCursor)
+        self.vol = VolumeSlider()
         self.vol.setValue(int(round(state.volume * 100)))
         self.vol.valueChanged.connect(lambda v: state.set_volume(v / 100.0))
 
@@ -1179,10 +1086,6 @@ class NowPlayingPage(QWidget):
         self.mini_btn.clicked.connect(self.faceplate_requested.emit)
 
         self.transport = Transport(state, big=True, right=(self.mute_btn, self.vol, self.mini_btn))
-        cl.addWidget(self.transport)
-        console.bind_controls(self.seek, self.transport)
-        self.console_layout = cl
-        root.addWidget(console)
         self._arrange(False)
 
         state.position_changed.connect(self._pos)
@@ -1222,10 +1125,10 @@ class NowPlayingPage(QWidget):
         self.vol.blockSignals(True)
         self.vol.setValue(int(round(vol * 100)))
         self.vol.blockSignals(False)
-        t = theme.active_theme()
+        self.vol.update()
         ic = "mute" if (muted or vol <= 0.001) else "volume"
-        vol_col = "#e2e8f0" if (t.id == "liquid_metal" and t.mode == "dark") else t.muted
-        self.mute_btn.setIcon(theme.icon(ic, "#ff7a8a" if muted else vol_col, size=18))
+        _, sub = theme.skin().frame_ink("console")
+        self.mute_btn.setIcon(theme.icon(ic, "#ff5a6e" if muted else sub.name(), size=18))
 
     def _toggle_apple_right(self):
         self._apple_show_queue = not self._apple_show_queue
@@ -1239,429 +1142,38 @@ class NowPlayingPage(QWidget):
             self._arrange(compact)
 
     def _arrange(self, compact: bool):
-        t = theme.active_theme()
+        sk = theme.skin()
         self.compact = compact
-        self._layout_theme = t.id
-        self._specs_pod: QWidget | None = None
+        self._specs_pod = None
         self._apple_right_stack = None
-
-        # Detach all persistent child widgets BEFORE discarding the old layout holder
         persistent = (
             self.cover, self.chips, self.title, self.artist_btn, self.album_btn,
             self.specs_lbl, self.dj_match_lbl, self.vis, self.beat, self.lyrics,
-            self.side_queue, self.apple_lyrics_bar,
+            self.side_queue, self.apple_lyrics_bar, self.seek, self.pos, self.dur, self.transport,
         )
         for w in persistent:
             w.setParent(self)
             w.hide()
-
-        holder = QWidget()
-
-        # Reset defaults on shared widgets
-        self.title.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.title.setFont(theme.body_font(20 if compact else 26, QFont.DemiBold))
-        self.title.setMaximumHeight(58 if compact else 78)
-        self.artist_btn.setFont(theme.body_font(15 if compact else 17, QFont.DemiBold))
-        self.album_btn.setFont(theme.body_font(13))
-        self.specs_lbl.setFont(theme.display_font(9, 1.0))
-        self.dj_match_lbl.setFont(theme.display_font(9, 1.0))
-        self.specs_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.dj_match_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        for w in (self.cover, self.title, self.artist_btn, self.album_btn, self.lyrics):
+            w.show()
+        self.vis.setVisible(sk.show_vis)
+        self.beat.setVisible(False)
+        self.title.setWordWrap(True)
+        self.title.setMaximumHeight(16777215)
+        self.vis.setMinimumHeight(40)
+        self.vis.setMaximumHeight(16777215)
         self.cover.setMinimumSize(200, 200)
         self.cover.setMaximumSize(16777215, 16777215)
-        self.vis.setMinimumHeight(64)
-        self.vis.setMaximumHeight(108)
-        self.vis.setFixedHeight(104)
-        self.vis.show()
-        self.lyrics.show()
-        self.cover.show()
-        self.title.show()
-        self.artist_btn.show()
-        self.album_btn.show()
-        self.beat.setVisible(t.show_beat_meter)
+        self.seek.setFixedHeight(sk.seek_height)
+        self.vol.apply_skin()
+        self.root.setContentsMargins(0, 0, 0, 0)
+        self.root.setSpacing(0)
 
-        # Console object name: LiquidConsole (transparent -> custom merged 3D blobject), FlatConsole (KDE Breeze), Console (dock)
-        if t.id == "liquid_metal":
-            console_obj = "LiquidConsole"
-            self.console.setStyleSheet("#LiquidConsole { background: transparent; border: none; }")
-        elif t.id in ("standard_dark", "standard_light"):
-            console_obj = "FlatConsole"
-            self.console.setStyleSheet("")
-        else:
-            console_obj = "Console"
-            self.console.setStyleSheet("")
-        if self.console.objectName() != console_obj:
-            self.console.setObjectName(console_obj)
-            self.console.style().unpolish(self.console)
-            self.console.style().polish(self.console)
-
-        if compact:
-            # Compact fallback for narrow windows
-            self.chips.show()
-            lay = QVBoxLayout(holder)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(14)
-            top = QHBoxLayout()
-            top.setSpacing(20)
-            self.cover.setFixedSize(210, 210)
-            top.addWidget(self.cover, 0, Qt.AlignTop)
-            info = QVBoxLayout()
-            info.setSpacing(4)
-            info.addWidget(self.chips)
-            info.addWidget(self.title)
-            info.addWidget(self.artist_btn)
-            info.addWidget(self.album_btn)
-            srow = QHBoxLayout()
-            srow.addWidget(self.specs_lbl)
-            srow.addStretch(1)
-            srow.addWidget(self.dj_match_lbl)
-            info.addLayout(srow)
-            info.addStretch(1)
-            top.addLayout(info, 1)
-            lay.addLayout(top)
-            self.vis.setFixedHeight(78)
-            lay.addWidget(self.vis)
-            if t.show_beat_meter:
-                lay.addWidget(self.beat)
-            lay.addWidget(self.lyrics, 1)
-            self.root.setContentsMargins(24, 18, 24, 14)
-            self.root.setSpacing(14)
-            self.console_layout.setContentsMargins(18, 10, 18, 10)
-            self.vol.setFixedWidth(68)
-
-        elif t.id == "liquid_metal":
-            # Mockup #1: 3D rounded brushed liquid-silver metal capsules around EVERYTHING + tall right Queue pod
-            # + horizontal Visualizer pill below + merged silver timeline & 3 protruding transport spheres!
-            self.title.setAlignment(Qt.AlignCenter)
-            self.title.setFont(theme.body_font(22, QFont.DemiBold))
-            self.title.setMaximumHeight(54)
-            self.artist_btn.setFont(theme.body_font(14, QFont.DemiBold))
-            self.album_btn.setFont(theme.body_font(12))
-            self.specs_lbl.setAlignment(Qt.AlignCenter)
-
-            outer = QHBoxLayout(holder)
-            outer.setContentsMargins(0, 0, 0, 0)
-            outer.setSpacing(16)
-
-            left_and_mid = QVBoxLayout()
-            left_and_mid.setSpacing(12)
-
-            upper = QHBoxLayout()
-            upper.setSpacing(16)
-
-            # Left: Thick sculpted liquid-metal frame around Album Art
-            cover_pod = LiquidChromePod(radius=30.0)
-            cpl = QVBoxLayout(cover_pod)
-            cpl.setContentsMargins(18, 18, 18, 18)
-            cpl.addWidget(self.cover)
-            upper.addWidget(cover_pod, 5)
-
-            # Center column: Title+Artist silver pill -> mini specs silver pill -> Lyrics silver pod
-            mid_col = QVBoxLayout()
-            mid_col.setSpacing(10)
-
-            title_pod = LiquidChromePod(pill=True)
-            tpl = QVBoxLayout(title_pod)
-            tpl.setContentsMargins(26, 12, 26, 12)
-            tpl.setSpacing(2)
-            tpl.addWidget(self.title)
-            sub_row = QHBoxLayout()
-            sub_row.setSpacing(8)
-            sub_row.addStretch(1)
-            sub_row.addWidget(self.artist_btn)
-            sub_row.addWidget(self.album_btn)
-            sub_row.addStretch(1)
-            tpl.addLayout(sub_row)
-            mid_col.addWidget(title_pod)
-
-            specs_row = QHBoxLayout()
-            specs_row.addStretch(1)
-            specs_pod = LiquidChromePod(pill=True)
-            specs_pod.setMinimumHeight(32)
-            spl = QHBoxLayout(specs_pod)
-            spl.setContentsMargins(20, 6, 20, 6)
-            spl.setSpacing(10)
-            spl.addWidget(self.specs_lbl)
-            if self.state.dj_enabled:
-                spl.addWidget(self.dj_match_lbl)
-            self._specs_pod = specs_pod
-            specs_row.addWidget(specs_pod)
-            specs_row.addStretch(1)
-            mid_col.addLayout(specs_row)
-
-            lyrics_pod = LiquidChromePod(radius=28.0)
-            lpl = QVBoxLayout(lyrics_pod)
-            lpl.setContentsMargins(20, 14, 20, 14)
-            lpl.addWidget(self.lyrics, 1)
-            mid_col.addWidget(lyrics_pod, 1)
-            upper.addLayout(mid_col, 6)
-            left_and_mid.addLayout(upper, 1)
-
-            # Bottom horizontal silver pill for Visualizer (spanning under art + lyrics)
-            vis_row = QHBoxLayout()
-            vis_row.addSpacing(28)
-            vis_pod = LiquidChromePod(pill=True)
-            vpl = QVBoxLayout(vis_pod)
-            vpl.setContentsMargins(24, 9, 24, 9)
-            self.vis.setFixedHeight(58)
-            vpl.addWidget(self.vis)
-            vis_row.addWidget(vis_pod, 1)
-            vis_row.addSpacing(12)
-            left_and_mid.addLayout(vis_row)
-            outer.addLayout(left_and_mid, 9)
-
-            # Far right: Tall vertical 3D brushed silver Queue pod (always visible!)
-            queue_pod = LiquidChromePod(radius=30.0)
-            queue_pod.setMinimumWidth(240)
-            queue_pod.setMaximumWidth(310)
-            qpl = QVBoxLayout(queue_pod)
-            qpl.setContentsMargins(10, 12, 10, 12)
-            self.side_queue.set_swap_mode(None)
-            self.side_queue.show()
-            qpl.addWidget(self.side_queue, 1)
-            outer.addWidget(queue_pod, 3)
-
-            self.root.setContentsMargins(26, 14, 26, 12)
-            self.root.setSpacing(10)
-            self.console_layout.setContentsMargins(24, 12, 24, 8)
-            self.vol.setFixedWidth(92)
-
-        elif t.id == "apple":
-            # Mockup #2: 2000s-2010s iMac OS X — floating album art, floating header + right-aligned specs,
-            # frosted rounded Visualizer card in middle + swappable Lyrics/Queue card on right!
-            lay = QHBoxLayout(holder)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(28)
-
-            lay.addWidget(self.cover, 4)
-
-            right = QVBoxLayout()
-            right.setSpacing(14)
-
-            # Top floating header: Title + Artist/Album on left, crisp specs on right
-            head = QHBoxLayout()
-            head.setSpacing(16)
-            meta = QVBoxLayout()
-            meta.setSpacing(2)
-            meta.addWidget(self.title)
-            sub_h = QHBoxLayout()
-            sub_h.setSpacing(10)
-            sub_h.addWidget(self.artist_btn)
-            sub_h.addWidget(self.album_btn)
-            sub_h.addStretch(1)
-            meta.addLayout(sub_h)
-            head.addLayout(meta, 1)
-
-            spec_col = QVBoxLayout()
-            spec_col.setSpacing(2)
-            self.specs_lbl.setAlignment(Qt.AlignRight | Qt.AlignTop)
-            spec_col.addWidget(self.specs_lbl, 0, Qt.AlignRight)
-            spec_col.addWidget(self.dj_match_lbl, 0, Qt.AlignRight)
-            spec_col.addStretch(1)
-            head.addLayout(spec_col, 0)
-            right.addLayout(head)
-
-            # Side-by-side rounded frosted OS X cards: Visualizer (middle) + Lyrics/Queue click-to-swap (right)
-            cards = QHBoxLayout()
-            cards.setSpacing(18)
-
-            vis_card = QFrame()
-            vis_card.setObjectName("AppleCard")
-            vcl = QVBoxLayout(vis_card)
-            vcl.setContentsMargins(16, 16, 16, 16)
-            self.vis.setMinimumHeight(180)
-            self.vis.setMaximumHeight(16777215)
-            vcl.addWidget(self.vis, 1)
-            cards.addWidget(vis_card, 5)
-
-            swap_card = QFrame()
-            swap_card.setObjectName("AppleCard")
-            scl = QVBoxLayout(swap_card)
-            scl.setContentsMargins(0, 0, 0, 8)
-            scl.setSpacing(0)
-
-            stack = QStackedWidget()
-            lyr_page = QWidget()
-            lpl = QVBoxLayout(lyr_page)
-            lpl.setContentsMargins(0, 0, 0, 0)
-            lpl.setSpacing(6)
-            self.apple_lyrics_bar.show()
-            lpl.addWidget(self.apple_lyrics_bar)
-            lyr_pad = QVBoxLayout()
-            lyr_pad.setContentsMargins(14, 4, 14, 4)
-            lyr_pad.addWidget(self.lyrics, 1)
-            lpl.addLayout(lyr_pad, 1)
-            stack.addWidget(lyr_page)
-
-            self.side_queue.set_swap_mode("Lyrics  ›")
-            self.side_queue.show()
-            stack.addWidget(self.side_queue)
-            stack.setCurrentIndex(1 if self._apple_show_queue else 0)
-            self._apple_right_stack = stack
-            scl.addWidget(stack, 1)
-            cards.addWidget(swap_card, 6)
-
-            right.addLayout(cards, 1)
-            lay.addLayout(right, 7)
-
-            self.root.setContentsMargins(36, 20, 36, 16)
-            self.root.setSpacing(16)
-            self.console_layout.setContentsMargins(28, 12, 28, 12)
-            self.vol.setFixedWidth(96)
-
-        elif t.id == "pink":
-            # Kawaii Girls' Notebook: Polaroid sticker frame on left + creamy notebook card on right
-            self.chips.show()
-            lay = QHBoxLayout(holder)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(30)
-
-            polaroid = PolaroidCoverFrame()
-            pl = QVBoxLayout(polaroid)
-            pl.setContentsMargins(20, 24, 20, 38)
-            pl.addWidget(self.cover)
-            lay.addWidget(polaroid, 5)
-
-            card = QFrame()
-            card.setObjectName("PinkNotebookCard")
-            cl = QVBoxLayout(card)
-            cl.setContentsMargins(24, 20, 24, 18)
-            cl.setSpacing(0)
-            cl.addWidget(self.chips)
-            cl.addSpacing(8)
-            cl.addWidget(self.title)
-            cl.addSpacing(4)
-            cl.addWidget(self.artist_btn)
-            cl.addWidget(self.album_btn)
-            cl.addSpacing(4)
-            srow = QHBoxLayout()
-            srow.addWidget(self.specs_lbl)
-            srow.addStretch(1)
-            srow.addWidget(self.dj_match_lbl)
-            cl.addLayout(srow)
-            cl.addSpacing(12)
-            self.vis.setFixedHeight(92)
-            cl.addWidget(self.vis)
-            cl.addSpacing(4)
-            cl.addWidget(self.beat)
-            cl.addSpacing(12)
-            cl.addWidget(self.lyrics, 1)
-            lay.addWidget(card, 6)
-
-            self.root.setContentsMargins(40, 18, 36, 16)
-            self.root.setSpacing(14)
-            self.console_layout.setContentsMargins(26, 11, 26, 11)
-            self.vol.setFixedWidth(96)
-
-        elif t.id == "aero":
-            # Frutiger Aero: floating luminous cover on left + heavy translucent Aero Glass stage pane on right
-            self.chips.show()
-            lay = QHBoxLayout(holder)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(32)
-            lay.addWidget(self.cover, 5)
-
-            glass_card = QFrame()
-            glass_card.setObjectName("AeroStageCard")
-            gl = QVBoxLayout(glass_card)
-            gl.setContentsMargins(24, 20, 24, 18)
-            gl.setSpacing(0)
-            gl.addWidget(self.chips)
-            gl.addSpacing(8)
-            gl.addWidget(self.title)
-            gl.addSpacing(4)
-            gl.addWidget(self.artist_btn)
-            gl.addWidget(self.album_btn)
-            gl.addSpacing(4)
-            srow = QHBoxLayout()
-            srow.addWidget(self.specs_lbl)
-            srow.addStretch(1)
-            srow.addWidget(self.dj_match_lbl)
-            gl.addLayout(srow)
-            gl.addSpacing(12)
-            self.vis.setFixedHeight(96)
-            gl.addWidget(self.vis)
-            gl.addSpacing(4)
-            gl.addWidget(self.beat)
-            gl.addSpacing(12)
-            gl.addWidget(self.lyrics, 1)
-            lay.addWidget(glass_card, 6)
-
-            self.root.setContentsMargins(38, 18, 38, 16)
-            self.root.setSpacing(14)
-            self.console_layout.setContentsMargins(26, 11, 26, 11)
-            self.vol.setFixedWidth(100)
-
-        elif t.id in ("standard_dark", "standard_light"):
-            # Kubuntu / KDE Breeze: flat, clean, modern, docked edge-to-edge bottom console, nothing fancy
-            self.chips.show()
-            lay = QHBoxLayout(holder)
-            lay.setContentsMargins(42, 28, 42, 16)
-            lay.setSpacing(40)
-            lay.addWidget(self.cover, 5)
-
-            right = QVBoxLayout()
-            right.setSpacing(0)
-            right.addWidget(self.chips)
-            right.addSpacing(8)
-            right.addWidget(self.title)
-            right.addSpacing(4)
-            right.addWidget(self.artist_btn)
-            right.addWidget(self.album_btn)
-            right.addSpacing(6)
-            srow = QHBoxLayout()
-            srow.addWidget(self.specs_lbl)
-            srow.addStretch(1)
-            srow.addWidget(self.dj_match_lbl)
-            right.addLayout(srow)
-            right.addSpacing(12)
-            self.vis.setFixedHeight(74)
-            right.addWidget(self.vis)
-            right.addSpacing(12)
-            right.addWidget(self.lyrics, 1)
-            lay.addLayout(right, 6)
-
-            self.root.setContentsMargins(0, 0, 0, 0)
-            self.root.setSpacing(0)
-            self.console_layout.setContentsMargins(28, 10, 28, 10)
-            self.vol.setFixedWidth(96)
-
-        else:
-            # Business-casual Dark Y2K Car Stereo (Tuner): smoked titanium dock + mirrored L·BEAT·R meter
-            self.chips.show()
-            lay = QHBoxLayout(holder)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(44)
-            lay.addWidget(self.cover, 5)
-
-            right = QVBoxLayout()
-            right.setSpacing(0)
-            right.addWidget(self.chips)
-            right.addSpacing(10)
-            right.addWidget(self.title)
-            right.addSpacing(5)
-            right.addWidget(self.artist_btn)
-            right.addWidget(self.album_btn)
-            right.addSpacing(6)
-            srow = QHBoxLayout()
-            srow.addWidget(self.specs_lbl)
-            srow.addStretch(1)
-            srow.addWidget(self.dj_match_lbl)
-            right.addLayout(srow)
-            right.addSpacing(14)
-            self.vis.setFixedHeight(104)
-            right.addWidget(self.vis)
-            right.addSpacing(4)
-            right.addWidget(self.beat)
-            right.addSpacing(14)
-            right.addWidget(self.lyrics, 1)
-            lay.addLayout(right, 6)
-
-            self.root.setContentsMargins(42, 26, 42, 18)
-            self.root.setSpacing(16)
-            self.console_layout.setContentsMargins(28, 12, 28, 12)
-            self.vol.setFixedWidth(100)
-
+        holder = QWidget()
+        for w in (self.title, self.specs_lbl, self.dj_match_lbl, self.pos, self.dur, self.artist_btn, self.album_btn):
+            w.setGraphicsEffect(None)
+        sk.style_now_playing(self, compact)
+        sk.layout_player(self, holder, compact)
         self.transport.set_compact(compact)
         old = self.body
         self.root.insertWidget(0, holder, 1)
@@ -1672,7 +1184,7 @@ class NowPlayingPage(QWidget):
             old.deleteLater()
         self._refresh_info_line()
         self.vis.place_overlay()
-        self.console.update()
+        self.update()
 
     def _pos(self, ms):
         if not self.seek.isSliderDown():
@@ -1717,6 +1229,7 @@ class NowPlayingPage(QWidget):
             self._specs_pod.setVisible(bool(left or right))
 
     def _cover_ready(self, key, size):
+        self.update()
         a = self.state.album_of.get(self.state.current())
         if a and a.key == key and size == 600:
             img = self.state.covers.get(a, 600)
@@ -1724,48 +1237,38 @@ class NowPlayingPage(QWidget):
             self._apply_accent(img)
 
     def _apply_accent(self, img: QImage | None):
+        sk = theme.skin()
         t = theme.active_theme()
         c = accent_of(img)
         self.accent = c
         self.ambient = None
         if img is not None and not img.isNull():
             self.ambient = img.scaled(6, 6, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        eff_c = QColor(t.accent) if (t.is_light or not t.glossy or t.id in ("liquid_metal", "apple")) else c
+        eff_c = QColor(c) if sk.accent_from_cover else QColor(t.accent)
+        sk.accent = QColor(eff_c)
+        sk.ambient = self.ambient
         self.cover.set_accent(eff_c)
+        vis_cols = sk.vis_colours()
         for w in (self.vis, self.lyrics, self.chips):
-            w.accent = eff_c
+            w.accent = vis_cols[0] if (vis_cols and w is self.vis) else eff_c
             w.update()
-        self.artist_btn.setStyleSheet(f"color: {eff_c.name()}; background: transparent;")
-        self.dj_match_lbl.setStyleSheet(
-            f"color: {t.accent_deep if (t.is_light or t.id == 'liquid_metal') else eff_c.lighter(120).name()}; background: transparent;"
-        )
         self.seek.set_accent(eff_c)
+        self.vol.accent = QColor(eff_c)
+        sk.style_accent(self, eff_c)
         self.update()
 
     def refresh_theme(self):
-        t = theme.active_theme()
-        self.title.setStyleSheet(f"color: {t.text}; background: transparent;")
-        self.album_btn.setStyleSheet(f"color: {t.muted}; background: transparent;")
-        self.specs_lbl.setStyleSheet(f"color: {t.muted}; background: transparent;")
-        for lbl in (self.pos, self.dur):
-            lbl.setStyleSheet(f"color: {t.muted}; background: transparent;")
-        self.apple_lyrics_bar.apply_style()
-        self._apple_lyr_title.setStyleSheet(f"color: {t.text}; background: transparent;")
-        self._apple_lyr_hint.setStyleSheet(f"color: {t.accent}; background: transparent;")
         self._arrange(bool(self.compact))
-        self.refresh_fonts()
         cur = self.state.current()
         a = self.state.album_of.get(cur) if cur is not None else None
         img = self.state.covers.get(a, 600) if a is not None else None
         self._apply_accent(img)
         self._sync_volume(self.state.volume, self.state.muted)
+        self.apple_lyrics_bar.apply_style()
         self.cover.back.refresh_theme()
         self.side_queue.refresh_theme()
         self.cover.front._cache = None
         self.cover.front.update()
-        self.seek.update()
-        self.transport.update()
-        self.console.update()
         self.update()
 
     def _lyrics(self, tid, timed, plain):
@@ -1792,199 +1295,15 @@ class NowPlayingPage(QWidget):
         self._refresh_info_line()
 
     def refresh_fonts(self):
-        t = theme.active_theme()
-        compact = bool(self.compact)
-        self.title.setFont(theme.body_font(20 if compact else (22 if t.id == "liquid_metal" else 26), QFont.DemiBold))
-        self.artist_btn.setFont(theme.body_font(14 if t.id == "liquid_metal" else (15 if compact else 17), QFont.DemiBold))
-        self.album_btn.setFont(theme.body_font(12 if t.id == "liquid_metal" else 13))
-        self.specs_lbl.setFont(theme.display_font(9, 1.0))
-        self.dj_match_lbl.setFont(theme.display_font(9, 1.0))
-        self._apple_lyr_title.setFont(theme.body_font(13, QFont.DemiBold))
-        self._apple_lyr_hint.setFont(theme.body_font(11, QFont.DemiBold))
-        for lbl in (self.pos, self.dur):
-            lbl.setFont(theme.display_font(10, 1.0))
+        theme.skin().style_now_playing(self, bool(self.compact))
         self.cover.back.refresh_theme()
         self.side_queue.refresh_theme()
         self.chips.update()
         self.lyrics.update()
         self.vis.update()
 
-    def _draw_aero_bubble(self, p: QPainter, cx: float, cy: float, rad: float, alpha: int = 195):
-        """Render a translucent 3D Frutiger Aero soap/water bubble with specular crescent & rim glow."""
-        # Soft translucent interior with caustic edge
-        bg = QRadialGradient(cx - rad * 0.22, cy - rad * 0.25, rad * 1.15)
-        bg.setColorAt(0.0, QColor(255, 255, 255, min(255, int(alpha * 0.85))))
-        bg.setColorAt(0.32, QColor(200, 246, 255, int(alpha * 0.22)))
-        bg.setColorAt(0.76, QColor(86, 214, 255, int(alpha * 0.34)))
-        bg.setColorAt(0.93, QColor(140, 255, 232, int(alpha * 0.65)))
-        bg.setColorAt(1.0, QColor(255, 255, 255, int(alpha * 0.9)))
-        p.setBrush(bg)
-        p.setPen(QPen(QColor(255, 255, 255, int(alpha * 0.85)), 1.3))
-        p.drawEllipse(QPointF(cx, cy), rad, rad)
-
-        # Crisp upper-left curved glass dome specular reflection
-        hl = QRadialGradient(cx - rad * 0.36, cy - rad * 0.36, rad * 0.42)
-        hl.setColorAt(0.0, QColor(255, 255, 255, 235))
-        hl.setColorAt(0.55, QColor(255, 255, 255, 115))
-        hl.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.setPen(Qt.NoPen)
-        p.setBrush(hl)
-        p.drawEllipse(QPointF(cx - rad * 0.32, cy - rad * 0.34), rad * 0.38, rad * 0.24)
-
-        # Lower-right aqua/emerald bounce light
-        bl = QRadialGradient(cx + rad * 0.32, cy + rad * 0.34, rad * 0.36)
-        bl.setColorAt(0.0, QColor(125, 255, 218, 130))
-        bl.setColorAt(1.0, QColor(125, 255, 218, 0))
-        p.setBrush(bl)
-        p.drawEllipse(QPointF(cx + rad * 0.28, cy + rad * 0.30), rad * 0.34, rad * 0.22)
-
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        t = theme.active_theme()
-        r = QRectF(self.rect())
-
-        if t.id in ("standard_dark", "standard_light"):
-            # Kubuntu / KDE Breeze: clean flat solid surface, zero fuss
-            p.fillRect(r, QColor(t.bg_top))
-            return
-
-        if t.id == "liquid_metal":
-            # Studio background behind the 3D brushed liquid-silver capsules (Dark or Light mode)
-            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
-            bg.setColorAt(0.0, QColor(t.bg_top))
-            bg.setColorAt(1.0, QColor(t.bg_bottom))
-            p.fillRect(r, bg)
-            # Subtle soft studio overhead vignette
-            spot = QRadialGradient(QPointF(r.width() * 0.5, r.height() * 0.2), max(10.0, r.width() * 0.65))
-            if t.mode == "dark":
-                spot.setColorAt(0.0, QColor(255, 255, 255, 20))
-                spot.setColorAt(1.0, QColor(0, 0, 0, 40))
-            else:
-                spot.setColorAt(0.0, QColor(255, 255, 255, 95))
-                spot.setColorAt(1.0, QColor(140, 155, 175, 25))
-            p.fillRect(r, spot)
-            return
-
-        if t.id == "apple":
-            # 2000s-2010s iMac OS X clean studio gradient (Light or Dark mode)
-            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
-            bg.setColorAt(0.0, QColor(t.bg_top))
-            bg.setColorAt(1.0, QColor(t.bg_bottom))
-            p.fillRect(r, bg)
-            if self.ambient is not None:
-                p.setOpacity(0.08 if t.is_light else 0.16)
-                p.drawImage(r, self.ambient)
-                p.setOpacity(1.0)
-            return
-
-        if t.id == "aero":
-            # Frutiger Aero: luminous sunlit sky-water aurora + emerald wave + floating 3D translucent bubbles
-            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
-            bg.setColorAt(0.0, QColor("#eefcff"))
-            bg.setColorAt(0.42, QColor("#b8ebfc"))
-            bg.setColorAt(0.78, QColor("#74cdf2"))
-            bg.setColorAt(1.0, QColor("#53c3d8"))
-            p.fillRect(r, bg)
-
-            # Sunlit top-left Aero sky flare
-            sun = QRadialGradient(QPointF(r.width() * 0.14, r.height() * 0.10), max(10.0, r.width() * 0.58))
-            sun.setColorAt(0.0, QColor(255, 255, 255, 215))
-            sun.setColorAt(0.45, QColor(195, 250, 255, 95))
-            sun.setColorAt(1.0, QColor(195, 250, 255, 0))
-            p.fillRect(r, sun)
-
-            # Sweeping luminous emerald-aqua Aero wave ribbon
-            ribbon = QPainterPath()
-            ribbon.moveTo(0, r.height() * 0.66)
-            ribbon.cubicTo(r.width() * 0.28, r.height() * 0.42, r.width() * 0.66, r.height() * 0.84, r.width(), r.height() * 0.48)
-            ribbon.lineTo(r.width(), r.height())
-            ribbon.lineTo(0, r.height())
-            ribbon.closeSubpath()
-            rg = QLinearGradient(0, r.height() * 0.44, r.width(), r.height())
-            rg.setColorAt(0.0, QColor(255, 255, 255, 115))
-            rg.setColorAt(0.55, QColor(64, 224, 198, 95))
-            rg.setColorAt(1.0, QColor(24, 192, 145, 78))
-            p.fillPath(ribbon, rg)
-
-            # Secondary sunlit caustic glass arc
-            arc = QPainterPath()
-            arc.moveTo(0, r.height() * 0.78)
-            arc.cubicTo(r.width() * 0.35, r.height() * 0.60, r.width() * 0.72, r.height() * 0.92, r.width(), r.height() * 0.64)
-            p.setPen(QPen(QColor(255, 255, 255, 160), 2.0))
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(arc)
-
-            # Floating 3D translucent Frutiger Aero bubbles across the backdrop
-            for bx, by, br, al in (
-                (0.08, 0.16, 42, 180),
-                (0.14, 0.80, 26, 165),
-                (0.42, 0.11, 24, 170),
-                (0.47, 0.21, 14, 155),
-                (0.76, 0.13, 54, 195),
-                (0.85, 0.24, 28, 185),
-                (0.92, 0.12, 18, 175),
-                (0.91, 0.56, 46, 185),
-                (0.84, 0.70, 22, 165),
-                (0.52, 0.78, 30, 170),
-            ):
-                self._draw_aero_bubble(p, r.width() * bx, r.height() * by, br, al)
-            return
-
-        if t.id == "pink":
-            # Kawaii Girls' Diary / Notebook Paper: soft blush gradient + horizontal ruled lines + rose margin rule
-            bg = QLinearGradient(r.topLeft(), r.bottomLeft())
-            bg.setColorAt(0.0, QColor("#fffafd"))
-            bg.setColorAt(0.60, QColor("#ffedf5"))
-            bg.setColorAt(1.0, QColor("#ffd8ea"))
-            p.fillRect(r, bg)
-
-            # Subtle notebook ruled horizontal lines every 28px
-            p.setPen(QPen(QColor(235, 152, 194, 72), 1.0))
-            y = 26.0
-            while y < r.height():
-                p.drawLine(QPointF(0, y), QPointF(r.width(), y))
-                y += 28.0
-
-            # Classic diary double vertical margin rule on the left
-            p.setPen(QPen(QColor(242, 108, 168, 95), 1.4))
-            p.drawLine(QPointF(44.0, 0), QPointF(44.0, r.height()))
-            p.setPen(QPen(QColor(242, 108, 168, 55), 1.0))
-            p.drawLine(QPointF(48.0, 0), QPointF(48.0, r.height()))
-
-            # Delicate floating pastel hearts & 4-point Y2K sparkles
-            for hx, hy, hs in ((0.06, 0.14, 16), (0.94, 0.18, 18), (0.91, 0.76, 15), (0.48, 0.08, 14)):
-                hp = theme.icon_pixmap("heart_filled", "#ff9ac8", hs, self.devicePixelRatioF())
-                p.setOpacity(0.55)
-                p.drawPixmap(QPointF(r.width() * hx, r.height() * hy), hp)
-            p.setOpacity(1.0)
-            for sx, sy, sz in ((0.44, 0.14, 9), (0.95, 0.42, 10), (0.04, 0.72, 8), (0.88, 0.10, 7)):
-                cx, cy = r.width() * sx, r.height() * sy
-                star = QPainterPath()
-                star.moveTo(cx, cy - sz)
-                star.quadTo(cx, cy, cx + sz, cy)
-                star.quadTo(cx, cy, cx, cy + sz)
-                star.quadTo(cx, cy, cx - sz, cy)
-                star.quadTo(cx, cy, cx, cy - sz)
-                p.fillPath(star, QColor(255, 255, 255, 235))
-            return
-
-        # Default: Business-casual Dark Y2K Car Stereo (Tuner) — sleek dark ambient album bleed
-        p.fillRect(r, QColor("#080a0e"))
-        if self.ambient is not None:
-            p.setOpacity(0.45)
-            p.drawImage(
-                r.adjusted(-r.width() * 0.15, -r.height() * 0.15, r.width() * 0.15, r.height() * 0.15),
-                self.ambient,
-            )
-            p.setOpacity(1.0)
-        veil = QLinearGradient(r.topLeft(), r.bottomLeft())
-        veil.setColorAt(0, QColor(10, 13, 18, 165))
-        veil.setColorAt(0.55, QColor(9, 11, 16, 210))
-        veil.setColorAt(1, QColor(7, 9, 13, 244))
-        p.fillRect(r, veil)
-        glow = QRadialGradient(QPointF(r.width() * 0.27, r.height() * 0.38), max(10.0, r.width() * 0.45))
-        glow.setColorAt(0, shade(self.accent, 38))
-        glow.setColorAt(1, shade(self.accent, 0))
-        p.fillRect(r, glow)
+        theme.skin().page_overlay(p, self)

@@ -28,6 +28,7 @@ class BlobButton(QAbstractButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(tip)
         self.hover = False
+        self.role = "pill" if text else "tool"
         self.label_font = theme.body_font(max(10, int((size - 4) * 0.32)), QFont.DemiBold)
         self.label_font.setLetterSpacing(QFont.AbsoluteSpacing, 0.4)
         w = size if not text else size + QFontMetrics(self.label_font).horizontalAdvance(text) + 18
@@ -50,92 +51,8 @@ class BlobButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
-        t = theme.active_theme()
-        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        rad = min(10.0, r.height() * 0.34) if (not t.glossy and self.text()) else (r.height() / 2.0)
-        on = self.isChecked()
-        down = self.isDown()
-        enabled = self.isEnabled()
-
-        if t.glossy:
-            shadow = QPainterPath()
-            shadow.addRoundedRect(r.translated(0, 1.5), rad, rad)
-            p.fillPath(shadow, QColor(0, 0, 0, 55 if t.is_light else 120))
-
-        body = QPainterPath()
-        body.addRoundedRect(r, rad, rad)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        if not enabled:
-            stops = t.btn_disabled
-        elif on:
-            stops = t.btn_on
-        elif down:
-            stops = t.btn_down
-        elif self.hover:
-            stops = t.btn_hover
-        else:
-            stops = t.btn_rest
-        for pos, c in zip((0.0, 0.48, 0.52, 1.0), stops):
-            g.setColorAt(pos, QColor(c))
-        p.fillPath(body, g)
-
-        bd_col = QColor(t.btn_on_border) if on else (QColor(t.edge) if not enabled else QColor(t.btn_border))
-        p.setPen(QPen(bd_col, 1.1 if t.id in ("liquid", "kawaii") else 1.0))
-        p.drawPath(body)
-
-        if t.glossy:
-            inner = r.adjusted(2.5, 2.5, -2.5, -2.5)
-            ring = QPainterPath()
-            ring.addRoundedRect(inner, max(1.0, inner.height() / 2.0), max(1.0, inner.height() / 2.0))
-            if t.id == "pink":
-                p.setPen(QPen(QColor(255, 255, 255, 195), 1.3))
-            elif t.id == "liquid_metal":
-                p.setPen(QPen(QColor(255, 255, 255, 185 if not on else 130), 1.3))
-            elif t.id == "aero":
-                p.setPen(QPen(QColor(255, 255, 255, 210), 1.2))
-            elif t.is_light:
-                p.setPen(QPen(QColor(255, 255, 255, 145), 1.0))
-            else:
-                p.setPen(QPen(QColor(0, 0, 0, 90), 1.0))
-            p.drawPath(ring)
-
-            ga = t.btn_gloss_alpha if (not down and enabled) else int(t.btn_gloss_alpha * 0.28)
-            if ga > 0:
-                gloss = QPainterPath()
-                gr = QRectF(r.left() + rad * 0.30, r.top() + 2, max(0.0, r.width() - rad * 0.60), r.height() * 0.45)
-                gloss.addRoundedRect(gr, gr.height() / 2.0, gr.height() / 2.0)
-                gg = QLinearGradient(gr.topLeft(), gr.bottomLeft())
-                gg.setColorAt(0.0, QColor(255, 255, 255, ga))
-                gg.setColorAt(1.0, QColor(255, 255, 255, 0))
-                p.fillPath(gloss, gg)
-
-            if t.id == "aero" and not down and enabled:
-                bot_g = QRadialGradient(QPointF(r.center().x(), r.bottom() - 2), r.width() * 0.55)
-                bot_g.setColorAt(0.0, QColor(205, 252, 255, 110))
-                bot_g.setColorAt(1.0, QColor(205, 252, 255, 0))
-                p.fillPath(body, bot_g)
-
-            if on and enabled:
-                ac = QColor(t.accent)
-                glow = QRadialGradient(r.center(), r.width() * 0.7)
-                glow.setColorAt(0.0, shade(ac, 70))
-                glow.setColorAt(1.0, shade(ac, 0))
-                p.fillPath(body, glow)
-
-        fg = t.btn_on_fg if on else (t.faint if not enabled else t.btn_fg)
-        if not on and enabled and t.icon_variant == "apple" and self.icon_name in theme.APPLE_ICON_COLORS:
-            fg = theme.APPLE_ICON_COLORS[self.icon_name]
-        isz = max(8, int(r.height() * 0.46))
-        pm = theme.icon_pixmap(self.icon_name, fg, isz, self.devicePixelRatioF())
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        if self.text():
-            x = round(r.left() + max(10.0, rad * 0.62))
-            p.drawPixmap(QPointF(x, round(r.center().y() - isz / 2)), pm)
-            p.setFont(self.label_font)
-            p.setPen(QColor(fg))
-            p.drawText(QRectF(x + isz + 6, r.top(), r.width(), r.height()), Qt.AlignVCenter | Qt.AlignLeft, self.text())
-        else:
-            p.drawPixmap(QPointF(round(r.center().x() - isz / 2), round(r.center().y() - isz / 2)), pm)
+        theme.skin().button(p, self)
 
 
 def glow_text(p: QPainter, rect: QRectF, flags, text: str, colour: QColor, glow: int = 70):
@@ -1227,10 +1144,8 @@ class CoverArt(QWidget):
         self.setMinimumSize(160, 160)
 
     def _y_offset(self, side: int) -> float:
-        t = theme.active_theme()
-        if t.id == "liquid_metal":
-            return max(0.0, (self.height() - side) / 2.0)
-        return 0.0
+        free = max(0.0, self.height() - side * (1 + self._eff_reflection()))
+        return free / 2.0 if theme.skin().cover_valign == "center" else 0.0
 
     def mouseReleaseEvent(self, e):
         if self.clickable and e.button() == Qt.LeftButton:
@@ -1263,7 +1178,7 @@ class CoverArt(QWidget):
     def _eff_reflection(self) -> float:
         if self.reflection <= 0:
             return 0.0
-        return theme.active_theme().cover_reflection
+        return theme.skin().cover_reflection
 
     def _side(self) -> int:
         return int(min(self.width(), self.height() / (1 + self._eff_reflection())))
@@ -1298,51 +1213,20 @@ class CoverArt(QWidget):
         self.update()
 
     def _render(self, side: int, ratio: float) -> QPixmap:
-        t = theme.active_theme()
-        eff_refl = self._eff_reflection()
-        full_h = max(1, int(side * (1 + eff_refl)))
+        sk = theme.skin()
+        refl = self._eff_reflection()
+        full_h = max(1, int(side * (1 + refl)))
         px = QPixmap(max(1, int(side * ratio)), max(1, int(full_h * ratio)))
         px.fill(Qt.transparent)
         px.setDevicePixelRatio(ratio)
         p = QPainter(px)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        rect = QRectF(0, 0, side, side)
-        rad = 10 if not t.glossy else (18 if t.id in ("liquid_metal", "pink") else 14)
-        clip = QPainterPath()
-        clip.addRoundedRect(rect.adjusted(1, 1, -1, -1), rad, rad)
         img = self.image if self.image is not None and not self.image.isNull() else placeholder_cover("x", 512, "")
-        p.save()
-        p.setClipPath(clip)
-        p.drawImage(rect, img)
-        if t.cover_gloss:
-            sheen = QLinearGradient(0, 0, side * 0.6, side)
-            sheen.setColorAt(0, QColor(255, 255, 255, 76 if t.is_light else 65))
-            sheen.setColorAt(0.35, QColor(255, 255, 255, 14))
-            sheen.setColorAt(0.36, QColor(255, 255, 255, 0))
-            p.fillRect(rect, sheen)
-        p.restore()
-        rim_c = QColor(255, 255, 255, 200 if t.is_light else (26 if not t.glossy else 60))
-        p.setPen(QPen(rim_c, 1.5 if t.id == "pink" else 1.2))
-        p.drawPath(clip)
-        refl_h = side * eff_refl
-        if refl_h >= 2.0:
-            refl = QImage(max(1, int(side * ratio)), max(1, int(refl_h * ratio)), QImage.Format_ARGB32_Premultiplied)
-            refl.fill(Qt.transparent)
-            rp = QPainter(refl)
-            rp.setRenderHint(QPainter.SmoothPixmapTransform)
-            rp.scale(ratio, -ratio)
-            rp.translate(0, -side - 4)
-            rp.setClipPath(clip)
-            rp.drawImage(rect, img)
-            rp.resetTransform()
-            rp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-            fade = QLinearGradient(0, 0, 0, refl_h * ratio)
-            fade.setColorAt(0, QColor(0, 0, 0, 75 if t.is_light else 90))
-            fade.setColorAt(1, QColor(0, 0, 0, 0))
-            rp.fillRect(refl.rect(), fade)
-            rp.end()
-            p.drawImage(QRectF(0, side + 4, side, refl_h), refl)
+        box = QRectF(0, 0, side, side)
+        sk.cover(p, img, box)
+        if refl * side >= 2.0:
+            sk.cover_reflection_paint(p, img, box, QRectF(0, side, side, side * refl))
         p.end()
         return px
 
@@ -1352,55 +1236,39 @@ class CoverArt(QWidget):
             return
         t = theme.active_theme()
         ratio = self.devicePixelRatioF()
-        key = (side, ratio, id(self.image), t.id)
+        key = (side, ratio, id(self.image), t.id, t.mode)
         if self._cache is None or self._cache[0] != key:
             self._cache = (key, self._render(side, ratio))
         p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
         x = (self.width() - side) / 2
         y = self._y_offset(side)
-        if t.glossy:
-            glow = QRadialGradient(QPointF(self.width() / 2, y + side / 2), side * 0.75)
-            glow.setColorAt(0, shade(self.accent, 28 if t.is_light else 34))
-            glow.setColorAt(1, shade(self.accent, 0))
-            p.fillRect(self.rect(), glow)
         tx, ty, amt = self.tilt
         if amt > 0.002:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             c = QPointF(self.width() / 2, y + side / 2)
             tr = QTransform()
             tr.translate(c.x(), c.y())
-            tr.rotate(tx * (5 if not t.glossy else 9), Qt.YAxis, 2200)
-            tr.rotate(-ty * (5 if not t.glossy else 9), Qt.XAxis, 2200)
-            tr.scale(1 + 0.015 * amt, 1 + 0.015 * amt)
+            tr.rotate(tx * 6, Qt.YAxis, 2200)
+            tr.rotate(-ty * 6, Qt.XAxis, 2200)
             tr.translate(-c.x(), -c.y())
             p.setTransform(tr)
         p.drawPixmap(QPointF(x, y), self._cache[1])
-        if amt > 0.002:
-            if t.cover_gloss:
-                clip = QPainterPath()
-                clip.addRoundedRect(QRectF(x + 1, y + 1, side - 2, side - 2), 14, 14)
-                hl = QRadialGradient(QPointF(x + (tx + 1) / 2 * side, y + (ty + 1) / 2 * side), side * 0.8)
-                hl.setColorAt(0, QColor(255, 255, 255, int(60 * amt)))
-                hl.setColorAt(1, QColor(255, 255, 255, 0))
-                p.fillPath(clip, hl)
-            if self.clickable and side >= 180:
-                p.save()
-                p.setRenderHint(QPainter.Antialiasing)
-                p.setRenderHint(QPainter.TextAntialiasing)
-                f = theme.body_font(11, QFont.DemiBold)
-                p.setFont(f)
-                hint = "Up Next  ›"
-                tw = QFontMetrics(f).horizontalAdvance(hint)
-                pw, ph = tw + 22, 26
-                pill = QRectF(x + side - pw - 12, y + side - ph - 12, pw, ph)
-                pp = QPainterPath()
-                pp.addRoundedRect(pill, ph / 2, ph / 2)
-                p.fillPath(pp, QColor(255, 255, 255, int(220 * amt)) if t.is_light else QColor(10, 14, 20, int(195 * amt)))
-                p.setPen(QPen(QColor(t.edge) if t.is_light else QColor(255, 255, 255, int(90 * amt)), 1))
-                p.drawPath(pp)
-                p.setPen(QColor(t.text) if t.is_light else QColor(235, 242, 250, int(235 * amt)))
-                p.drawText(pill, Qt.AlignCenter, hint)
-                p.restore()
+        if amt > 0.002 and self.clickable and side >= 180:
+            p.resetTransform()
+            p.setRenderHint(QPainter.TextAntialiasing)
+            f = theme.body_font(11, QFont.DemiBold)
+            p.setFont(f)
+            hint = "Up Next  ›"
+            tw = QFontMetrics(f).horizontalAdvance(hint)
+            pw, ph = tw + 22, 26
+            inset = theme.skin().cover_hint_inset(side)
+            pill = QRectF(x + side - pw - inset, y + side - ph - inset, pw, ph)
+            pp = QPainterPath()
+            pp.addRoundedRect(pill, ph / 2, ph / 2)
+            p.fillPath(pp, QColor(12, 14, 18, int(190 * amt)))
+            p.setPen(QColor(245, 247, 250, int(240 * amt)))
+            p.drawText(pill, Qt.AlignCenter, hint)
 
 
 def _fmt_ms(ms: int) -> str:
@@ -1426,15 +1294,31 @@ class SeekBar(QSlider):
         self._accent = QColor(c)
         self.update()
 
+    @property
+    def hovered(self) -> bool:
+        return self._hovered
+
+    @property
+    def dragging(self) -> bool:
+        return self._dragging
+
+    @property
+    def accent(self) -> QColor:
+        return self._accent
+
+    def fraction(self) -> float:
+        lo, hi = self.minimum(), self.maximum()
+        return max(0.0, min(1.0, (self.value() - lo) / (hi - lo))) if hi > lo else 0.0
+
     def _pad(self) -> float:
-        return 7.0
+        return theme.skin().seek_geometry(self)[0]
 
     def _val_at(self, x: float) -> int:
         lo, hi = self.minimum(), self.maximum()
         if hi <= lo:
             return lo
-        pad = self._pad()
-        span = max(1.0, self.width() - pad * 2)
+        pad, span = theme.skin().seek_geometry(self)
+        span = max(1.0, span)
         frac = max(0.0, min(1.0, (x - pad) / span))
         return int(round(lo + frac * (hi - lo)))
 
@@ -1488,62 +1372,8 @@ class SeekBar(QSlider):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        t = theme.active_theme()
-        pad = self._pad()
-        w = max(2.0, self.width() - pad * 2)
-        cy = self.height() / 2.0
-        th = 4.0 if not t.glossy else 5.0
-        track = QRectF(pad, cy - th / 2.0, w, th)
-
-        # Recessed groove adapted to light/dark theme
-        tp = QPainterPath()
-        tp.addRoundedRect(track, th / 2.0, th / 2.0)
-        p.fillPath(tp, QColor(0, 0, 0, 42) if t.is_light else QColor(4, 7, 11, 200))
-        p.setPen(QPen(QColor(255, 255, 255, 190) if t.is_light else QColor(255, 255, 255, 28), 1))
-        p.drawPath(tp)
-
-        lo, hi = self.minimum(), self.maximum()
-        frac = (self.value() - lo) / (hi - lo) if hi > lo else 0.0
-        frac = max(0.0, min(1.0, frac))
-        kx = pad + frac * w
-
-        fill_col = QColor(t.accent) if (t.is_light or not t.glossy) else self._accent
-        if kx > pad + 1.0:
-            fill = QRectF(pad, cy - th / 2.0, kx - pad, th)
-            fp = QPainterPath()
-            fp.addRoundedRect(fill, th / 2.0, th / 2.0)
-            g = QLinearGradient(fill.left(), 0, fill.right(), 0)
-            g.setColorAt(0.0, fill_col.darker(125))
-            g.setColorAt(1.0, fill_col.lighter(120))
-            p.fillPath(fp, g)
-
-        # Theme-specific scrubber knob
-        rad = 6.5 if (self._hovered or self._dragging) else (5.5 if not t.glossy else 6.0)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 55 if t.is_light else 115))
-        p.drawEllipse(QPointF(kx, cy + 1.2), rad, rad)
-
-        if not t.glossy:
-            p.setBrush(QColor("#ffffff" if (self._hovered or self._dragging) else "#dce0e6"))
-            p.setPen(QPen(QColor(0, 0, 0, 90), 1))
-            p.drawEllipse(QPointF(kx, cy), rad, rad)
-        else:
-            kg = QRadialGradient(kx - rad * 0.3, cy - rad * 0.35, rad * 1.6)
-            if t.id == "pink":
-                kg.setColorAt(0.0, QColor("#ffffff"))
-                kg.setColorAt(0.55, QColor("#ffd2e8"))
-                kg.setColorAt(1.0, QColor("#e373aa"))
-            elif t.id == "aero":
-                kg.setColorAt(0.0, QColor("#ffffff"))
-                kg.setColorAt(0.55, QColor("#c9f2ff"))
-                kg.setColorAt(1.0, QColor("#3fa6dc"))
-            else:
-                kg.setColorAt(0.0, QColor("#ffffff"))
-                kg.setColorAt(0.45, QColor("#d5dee8" if (self._hovered or self._dragging) else "#c2ccd8"))
-                kg.setColorAt(1.0, QColor("#535f6e"))
-            p.setBrush(kg)
-            p.setPen(QPen(QColor(t.edge), 1))
-            p.drawEllipse(QPointF(kx, cy), rad, rad)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        theme.skin().seek(p, self)
 
 
 def label(text: str = "", name: str | None = None, wrap: bool = False) -> QLabel:
@@ -1591,147 +1421,133 @@ class SmoothScroll(QObject):
         self.bar.setValue(round(self.pos))
 
 
-class LiquidChromePod(QWidget):
-    """Sculpted 3D rounded brushed-silver liquid metal capsule container (Liquid Metal theme)."""
+class SkinFrame(QWidget):
+    """A container whose look comes entirely from the active skin (cover bezels, title plates, consoles...)."""
 
-    def __init__(self, radius: float = 28.0, pill: bool = False):
+    def __init__(self, kind: str, parent: QWidget | None = None, **opts):
+        super().__init__(parent)
+        self.kind = kind
+        self.opts = opts
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        theme.skin().frame(p, self, self.kind)
+
+
+class NavButton(QAbstractButton):
+    """A navigation tab drawn by the skin: sidebar rows, top tabs, menu-bar text or notebook dividers."""
+
+    def __init__(self, label_text: str, short: str, icon_name: str):
         super().__init__()
-        self._radius = radius
-        self._pill = pill
+        self.full = label_text
+        self.short = short
+        self.icon_name = icon_name
+        self.hover = False
+        self.show_icon = True
+        self.index = 0
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(label_text)
+
+    @property
+    def label(self) -> str:
+        return self.full if theme.skin().nav_full_labels else self.short
+
+    def enterEvent(self, e):
+        self.hover = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hover = False
+        self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(3, 3, -3, -4)
-        rad = min(r.height() / 2.0, r.width() / 2.0) if self._pill else min(self._radius, r.height() / 2.0, r.width() / 2.0)
-
-        # Soft 3D outer drop shadow
-        for expand, dy, alpha in ((3.0, 4.0, 28), (1.5, 2.5, 42)):
-            sp = QPainterPath()
-            sp.addRoundedRect(r.adjusted(-expand, dy, expand, dy + expand * 0.5), rad + expand * 0.3, rad + expand * 0.3)
-            p.fillPath(sp, QColor(0, 0, 0, alpha))
-
-        # Sculpted 3D cylindrical liquid-metal body (softer sheen on small pills so text stays crisp)
-        body = QPainterPath()
-        body.addRoundedRect(r, rad, rad)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        if self._pill and r.height() < 42.0:
-            g.setColorAt(0.0, QColor("#f8fbff"))
-            g.setColorAt(0.45, QColor("#e3eaf2"))
-            g.setColorAt(0.85, QColor("#cfd8e4"))
-            g.setColorAt(1.0, QColor("#eef3f9"))
-        else:
-            g.setColorAt(0.0, QColor("#f7fafe"))
-            g.setColorAt(0.18, QColor("#e2e8f0"))
-            g.setColorAt(0.49, QColor("#c6d0dd"))
-            g.setColorAt(0.53, QColor("#aeb9c8"))
-            g.setColorAt(0.86, QColor("#d1dae5"))
-            g.setColorAt(1.0, QColor("#eef3f9"))
-        p.fillPath(body, g)
-
-        # Upper curved metallic specular sheen
-        gloss = QPainterPath()
-        gr = QRectF(r.left() + rad * 0.35, r.top() + 3, max(0.0, r.width() - rad * 0.7), min(22.0, r.height() * 0.34))
-        gloss.addRoundedRect(gr, gr.height() / 2.0, gr.height() / 2.0)
-        gg = QLinearGradient(gr.topLeft(), gr.bottomLeft())
-        gg.setColorAt(0.0, QColor(255, 255, 255, 195))
-        gg.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.fillPath(gloss, gg)
-
-        # Double metallic chrome rim
-        p.setPen(QPen(QColor("#697585"), 1.3))
-        p.drawPath(body)
-        inner = QPainterPath()
-        inner.addRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), max(2.0, rad - 1.5), max(2.0, rad - 1.5))
-        p.setPen(QPen(QColor(255, 255, 255, 170), 1.1))
-        p.drawPath(inner)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        theme.skin().nav_button(p, self)
 
 
-class LiquidMergedConsole(QWidget):
-    """3D rounded liquid-metal timeline bar physically merged with 3 protruding chrome spheres at center."""
+class VolumeSlider(QSlider):
+    """Volume control painted by the skin: a slim slider, or a rotary knob for the car-stereo skin."""
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = float(self.width()), float(self.height())
-        if w < 60 or h < 40:
+    def __init__(self):
+        super().__init__(Qt.Horizontal)
+        self.setRange(0, 100)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMouseTracking(True)
+        self.hovered = False
+        self.dragging = False
+        self._press = None
+        self.accent = QColor(theme.AQUA)
+
+    def fraction(self) -> float:
+        lo, hi = self.minimum(), self.maximum()
+        return max(0.0, min(1.0, (self.value() - lo) / (hi - lo))) if hi > lo else 0.0
+
+    def apply_skin(self):
+        sk = theme.skin()
+        w, h = sk.volume_size
+        self.setFixedSize(w, h)
+        self.update()
+
+    def _knob(self) -> bool:
+        return theme.skin().volume_kind == "knob"
+
+    def _val_at(self, x: float) -> int:
+        pad, span = theme.skin().seek_geometry(self)
+        frac = max(0.0, min(1.0, (x - pad) / max(1.0, span)))
+        return int(round(self.minimum() + frac * (self.maximum() - self.minimum())))
+
+    def enterEvent(self, e):
+        self.hovered = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self.hovered = False
+        self.update()
+
+    def wheelEvent(self, e):
+        step = 4 if e.angleDelta().y() > 0 else -4
+        self.setValue(self.value() + step)
+        e.accept()
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return super().mousePressEvent(e)
+        self.dragging = True
+        self._press = (e.position(), self.value())
+        if not self._knob():
+            self.setValue(self._val_at(e.position().x()))
+        self.update()
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self.dragging and self._press is not None:
+            if self._knob():
+                start, v0 = self._press
+                d = (e.position().x() - start.x()) - (e.position().y() - start.y())
+                self.setValue(int(round(v0 + d * 0.6)))
+            else:
+                self.setValue(self._val_at(e.position().x()))
+            e.accept()
             return
-        bar_h = min(46.0, h * 0.50)
-        bar_r = QRectF(4.0, 4.0, w - 8.0, bar_h)
-        cx = w / 2.0
-        cy_main = h - 38.0
-        r_big = 36.0
-        r_side = 27.0
+        super().mouseMoveEvent(e)
 
-        # Build ONE continuous merged blobject silhouette (timeline capsule + 3 bottom spheres)
-        bar_path = QPainterPath()
-        bar_path.addRoundedRect(bar_r, bar_h / 2.0, bar_h / 2.0)
-        s_center = QPainterPath()
-        s_center.addEllipse(QPointF(cx, cy_main), r_big, r_big)
-        s_left = QPainterPath()
-        s_left.addEllipse(QPointF(cx - 56.0, cy_main - 4.0), r_side, r_side)
-        s_right = QPainterPath()
-        s_right.addEllipse(QPointF(cx + 56.0, cy_main - 4.0), r_side, r_side)
-        merged = bar_path.united(s_center).united(s_left).united(s_right)
-
-        # Soft outer shadow
-        p.save()
-        p.translate(0, 3.5)
-        p.fillPath(merged, QColor(0, 0, 0, 58))
-        p.restore()
-
-        # Seamless 3D brushed silver metallic fill across the whole merged silhouette
-        g = QLinearGradient(0, 4.0, 0, h)
-        g.setColorAt(0.0, QColor("#ffffff"))
-        g.setColorAt(0.24, QColor("#d5dde8"))
-        g.setColorAt(0.50, QColor("#aeb9c9"))
-        g.setColorAt(0.78, QColor("#ced7e3"))
-        g.setColorAt(1.0, QColor("#edf2f8"))
-        p.fillPath(merged, g)
-
-        # Top bar specular highlight strip
-        gloss = QPainterPath()
-        gr = QRectF(bar_r.left() + 24.0, bar_r.top() + 3.0, max(0.0, bar_r.width() - 48.0), bar_h * 0.40)
-        gloss.addRoundedRect(gr, gr.height() / 2.0, gr.height() / 2.0)
-        gg = QLinearGradient(gr.topLeft(), gr.bottomLeft())
-        gg.setColorAt(0.0, QColor(255, 255, 255, 200))
-        gg.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.fillPath(gloss, gg)
-
-        p.setPen(QPen(QColor("#5f6b7c"), 1.4))
-        p.drawPath(merged)
-
-
-class PolaroidCoverFrame(QWidget):
-    """Cute creamy-white Polaroid / sticker diary frame around the album art (Pink theme)."""
+    def mouseReleaseEvent(self, e):
+        if self.dragging:
+            self.dragging = False
+            self._press = None
+            self.update()
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(6, 10, -6, -6)
-        # Soft pastel rose shadow
-        for expand, dy, alpha in ((4.0, 5.0, 22), (2.0, 3.0, 36)):
-            sp = QPainterPath()
-            sp.addRoundedRect(r.adjusted(-expand, dy, expand, dy + expand * 0.5), 22, 22)
-            p.fillPath(sp, QColor(215, 105, 160, alpha))
-        card = QPainterPath()
-        card.addRoundedRect(r, 20, 20)
-        p.fillPath(card, QColor(255, 255, 255, 248))
-        p.setPen(QPen(QColor("#f2a8cc"), 1.6))
-        p.drawPath(card)
-        # Dashed inner stitch border like a kawaii scrapbook page
-        inner = QPainterPath()
-        inner.addRoundedRect(r.adjusted(6, 6, -6, -6), 15, 15)
-        pen = QPen(QColor(242, 145, 194, 155), 1.1, Qt.DashLine)
-        p.setPen(pen)
-        p.drawPath(inner)
-        # Cute pastel pink masking tape strip across top center
-        tape = QRectF(r.center().x() - 36, r.top() - 7, 72, 16)
-        tp = QPainterPath()
-        tp.addRoundedRect(tape, 4, 4)
-        p.fillPath(tp, QColor(255, 178, 214, 195))
-        p.setPen(QPen(QColor(255, 255, 255, 190), 1))
-        p.drawPath(tp)
-        # Tiny decorative SVG strawberry in bottom-right corner of Polaroid frame
-        sb = theme.icon_pixmap("strawberry", "#f24495", 20, self.devicePixelRatioF())
-        p.drawPixmap(QPointF(r.right() - 28, r.bottom() - 28), sb)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        theme.skin().volume(p, self)
