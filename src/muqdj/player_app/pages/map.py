@@ -498,8 +498,9 @@ class MapCanvas(QWidget):
 
         base = QColor(t.map_bg)
         g = QRadialGradient(w / 2, h / 2, max(w, h) * 0.65)
-        g.setColorAt(0, base.lighter(135))
-        g.setColorAt(1, base.darker(140))
+        light_bg = base.lightness() > 170
+        g.setColorAt(0, base.lighter(103) if light_bg else base.lighter(135))
+        g.setColorAt(1, base.darker(106) if light_bg else base.darker(140))
         p.fillRect(QRectF(0, 0, w, h), g)
 
         grid_c = QColor(t.map_grid)
@@ -544,7 +545,7 @@ class MapCanvas(QWidget):
             dim = (self.focus is not None and self.focus not in gs) or (not search_hit)
             if not gs:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(200, 214, 230, 32 if dim else 145))
+                p.setBrush(QColor(120, 134, 150, 40 if dim else 160) if light_bg else QColor(200, 214, 230, 32 if dim else 145))
                 p.drawEllipse(QPointF(px, py), r * 0.75, r * 0.75)
             elif len(gs) == 1:
                 c = QColor(self.colours[gs[0]])
@@ -1019,7 +1020,7 @@ class MapPage(QWidget):
         top.addWidget(label("Map", "Title"))
         top.addSpacing(6)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find song or artist on map… (Enter to jump)")
+        self.search.setPlaceholderText("Find a song or artist…")
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(260)
         self.search.textChanged.connect(self._on_search)

@@ -156,7 +156,7 @@ def strawberry(p: QPainter, c: QPointF, s: float, hover=False, down=False):
 
 class PinkSkin(Skin):
     id = "pink"
-    beat_height = 30
+    beat_height = 38
     nav = "top"
     top_height = 56
     minibar_height = 86
@@ -427,14 +427,14 @@ class PinkSkin(Skin):
         for w_ in (page.specs_lbl, page.dj_match_lbl):
             w_.setFont(theme.body_font(11))
         for w_ in (page.pos, page.dur):
-            w_.setFont(theme.display_font(11))
+            w_.setFont(theme.body_font(12, QFont.Bold))
         colour_label(page.title, INK)
         colour_label(page.artist_btn, DEEP)
         colour_label(page.album_btn, SUB)
         colour_label(page.specs_lbl, SUB)
         colour_label(page.dj_match_lbl, DEEP)
         colour_label(page.pos, DEEP)
-        colour_label(page.dur, SUB)
+        colour_label(page.dur, DEEP)
 
     def style_accent(self, page, c):
         colour_label(page.artist_btn, DEEP)
@@ -451,12 +451,12 @@ class PinkSkin(Skin):
 
     def beat(self, p, m):
         r = QRectF(m.rect()).adjusted(0, 2, 0, -2)
-        span = QRectF(r.left(), r.top(), min(r.width(), 440), r.height())
+        span = QRectF(r.left(), r.top(), min(r.width(), 520), r.height())
         cols = ["#ffc2dc", "#ffa8cc", "#ff8fbe", "#ff74ae", "#f9579d", "#ee3d8c", "#de2a7a"]
         for side, k, c, pitch, on in beat_cells(m, span, 7, 22, 4):
-            s_ = min(pitch * 0.8, r.height() * 0.55) * (0.75 + 0.35 * on)
+            s_ = min(pitch * 0.85, r.height() * 0.72) * (0.8 + 0.3 * on)
             path = heart_path(QPointF(c.x(), c.y() + s_ * 0.06), s_)
-            p.fillPath(path, QColor("#fde3ee"))
+            p.fillPath(path, QColor("#f9cfe0"))
             if on > 0:
                 p.fillPath(path, qc(cols[k], int(255 * on)))
             p.setPen(QPen(qc(DEEP, 90), 0.9))

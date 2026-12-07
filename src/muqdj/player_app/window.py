@@ -238,11 +238,16 @@ class Toast(QFrame):
         if p is None or not self.isVisible():
             return
         self.adjustSize()
+        x = max(12, (p.width() - self.width()) // 2)
+        win = p.window()
+        mini = getattr(win, "mini", None)
         sk = theme.skin()
-        x = max(12, p.width() - self.width() - 24)
-        y = 18
-        if sk.nav == "top":
-            y = sk.top_height + (sk.minibar_height if sk.minibar_top else 0) + 12
+        if mini is not None and mini.isVisible() and not sk.minibar_top:
+            y = mini.mapTo(p, QPoint(0, 0)).y() - self.height() - 14
+        elif getattr(win, "_active_tab", None) == getattr(win, "player_tab", -1) and sk.console_on_player:
+            y = p.height() - self.height() - 170
+        else:
+            y = p.height() - self.height() - 28
         self.move(x, y)
 
     def show_text(self, text: str):
@@ -253,7 +258,7 @@ class Toast(QFrame):
         self.show()
         self.reposition()
         self.raise_()
-        self.timer.start(2600)
+        self.timer.start(1800)
 
     def show_action(self, text: str, action_label: str, callback):
         self._cb = callback

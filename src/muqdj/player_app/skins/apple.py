@@ -130,12 +130,12 @@ class AppleSkin(Skin):
             rr = r.adjusted(1, 3, -1, -3)
             path = rrect(rr, 5)
             if on:
-                p.fillPath(path, QColor(0, 0, 0, 34) if not self.dark() else QColor(255, 255, 255, 40))
+                p.fillPath(path, self.red())
             else:
                 p.fillPath(path, QColor(255, 255, 255, 200) if not self.dark() else QColor(255, 255, 255, 14))
                 p.setPen(QPen(QColor("#c6c6c8") if not self.dark() else QColor("#4a4a4c"), 1))
                 p.drawPath(path)
-            fg = ink if en else qc(ink, 90)
+            fg = QColor("#ffffff") if on else (ink if en else qc(ink, 90))
             self.draw_icon(p, b, rr, fg, 0.5)
             return
         if hover or down:
@@ -144,7 +144,7 @@ class AppleSkin(Skin):
             c = r.center()
             rad = min(r.width(), r.height()) / 2 - 3
             p.drawEllipse(c, rad, rad)
-        fg = self.red() if on else (qc(ink, 80) if not en else (ink if hover else self.sub()))
+        fg = self.red() if on else (qc(ink, 80) if not en else (ink if hover else qc(ink, 190)))
         self.draw_icon(p, b, r, fg, 0.5)
 
     def seek_geometry(self, s):

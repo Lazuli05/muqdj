@@ -621,6 +621,15 @@ class Visualizer(QWidget):
         bw = r.width() / max(1, n)
         top_c = self.accent.lighter(150)
         p.setPen(Qt.NoPen)
+        if n == 0 or float(self.levels.max()) < 0.015:
+            line = QRectF(r.left() + r.width() * 0.02, base - 1.0, r.width() * 0.96, 2.0)
+            g = QLinearGradient(line.left(), 0, line.right(), 0)
+            g.setColorAt(0, shade(self.accent, 0))
+            g.setColorAt(0.5, shade(self.accent, 70))
+            g.setColorAt(1, shade(self.accent, 0))
+            p.setBrush(g)
+            p.drawRoundedRect(line, 1, 1)
+            return
         for i in range(n):
             lv = float(self.levels[i])
             x = r.left() + i * bw + bw * 0.16

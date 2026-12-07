@@ -180,6 +180,13 @@ class TrackModel(QAbstractTableModel):
     def headerData(self, s, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
             return self.cols[s]
+        if o == Qt.Horizontal and role == Qt.TextAlignmentRole:
+            c = self.cols[s]
+            if c == "#":
+                return int(Qt.AlignCenter)
+            if c == "Time":
+                return int(Qt.AlignRight | Qt.AlignVCenter)
+            return int(Qt.AlignLeft | Qt.AlignVCenter)
         return None
 
     def flags(self, index):

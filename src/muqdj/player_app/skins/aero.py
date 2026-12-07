@@ -27,7 +27,7 @@ class AeroSkin(Skin):
     seek_height = 24
     beat_height = 30
     volume_size = (104, 24)
-    cover_reflection = 0.22
+    cover_reflection = 0.16
     cover_valign = "top"
 
     def __init__(self):
@@ -85,7 +85,7 @@ class AeroSkin(Skin):
                           width, Qt.SolidLine, Qt.RoundCap))
             p.setBrush(Qt.NoBrush)
             p.drawPath(sw)
-        for fx, fy, fr, a in ((0.06, 0.5, 36, 0.9), (0.14, 0.64, 16, 0.8), (0.94, 0.12, 44, 0.85), (0.88, 0.32, 18, 0.8),
+        for fx, fy, fr, a in ((0.06, 0.5, 36, 0.9), (0.14, 0.64, 16, 0.8), (0.985, 0.52, 40, 0.85), (0.88, 0.32, 18, 0.8),
                               (0.97, 0.46, 12, 0.7), (0.44, 0.08, 14, 0.7), (0.52, 0.6, 22, 0.6), (0.7, 0.9, 26, 0.8),
                               (0.3, 0.92, 12, 0.7), (0.78, 0.55, 10, 0.6)):
             bubble(p, QPointF(w * fx, h * fy), fr, a)
@@ -281,7 +281,7 @@ class AeroSkin(Skin):
         p.drawPath(clip)
 
     def cover_reflection_paint(self, p, img, box_, area, radius=14, strength=90, inset=0.0):
-        super().cover_reflection_paint(p, img, box_.adjusted(10, 8, -10, -12), area, 14, 80, 0)
+        super().cover_reflection_paint(p, img, box_.adjusted(10, 8, -10, -12), area, 14, 55, 0)
 
     def cover_hint_inset(self, side):
         return 24

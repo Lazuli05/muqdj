@@ -117,7 +117,7 @@ class LiquidSkin(Skin):
     id = "liquid"
     nav = "top"
     top_height = 72
-    minibar_height = 84
+    minibar_height = 92
     seek_height = 18
     volume_size = (96, 22)
     cover_valign = "top"
@@ -420,16 +420,16 @@ class LiquidSkin(Skin):
         page.artist_btn.setFont(theme.body_font(16, QFont.DemiBold))
         page.album_btn.setFont(theme.body_font(14))
         for w_ in (page.specs_lbl, page.dj_match_lbl):
-            w_.setFont(theme.display_font(9, 1.4))
+            w_.setFont(theme.body_font(12, QFont.DemiBold))
         for w_ in (page.pos, page.dur):
-            w_.setFont(theme.display_font(10, 1.0))
+            w_.setFont(theme.body_font(13, QFont.DemiBold))
         colour_label(page.title, INK)
         colour_label(page.album_btn, SUB)
         colour_label(page.specs_lbl, "#232b35")
         colour_label(page.dj_match_lbl, BLUE)
         colour_label(page.artist_btn, BLUE)
-        colour_label(page.pos, "#232b35")
-        colour_label(page.dur, "#232b35")
+        colour_label(page.pos, "#0e141b")
+        colour_label(page.dur, "#0e141b")
         for w_ in (page.title, page.specs_lbl, page.pos, page.dur):
             eff = QGraphicsDropShadowEffect()
             eff.setOffset(0, 1)
@@ -533,7 +533,7 @@ class LiquidSkin(Skin):
         mb.thumb.setStyleSheet("QToolButton { border: 2px solid #59636f; border-radius: 9px; background: #c3ccd6; }"
                                "QToolButton:hover { border-color: #1b6fe0; }")
         for w_ in (mb.pos, mb.dur):
-            w_.setFont(theme.display_font(9, 1.0))
+            w_.setFont(theme.body_font(12, QFont.DemiBold))
 
     def extra_qss(self):
         well = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d3dae2, stop:0.2 #e6ebf0, stop:1 #f4f6f8)"

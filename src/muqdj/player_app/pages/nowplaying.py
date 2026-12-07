@@ -1011,7 +1011,14 @@ class PanelDeck(QWidget):
         tl.addStretch(1)
         self.lyr_btn.clicked.connect(lambda: self._pick("lyrics"))
         self.next_btn.clicked.connect(lambda: self._pick("queue"))
+        self.extra = QHBoxLayout()
+        self.extra.setContentsMargins(0, 0, 0, 0)
+        tl.addLayout(self.extra)
         lay.addWidget(self.tabs)
+        if hasattr(queue, "heading"):
+            queue.heading.hide()
+            queue.header_bar.setStyleSheet("#FlipHeaderBar { background: transparent; border: none; }")
+            queue.header_bar.layout().setContentsMargins(8, 0, 8, 4)
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
         self.adopt()
@@ -1039,7 +1046,12 @@ class PanelDeck(QWidget):
         self.lyr_btn.setChecked(cur == "lyrics")
         self.next_btn.setChecked(cur == "queue")
         self.lyr_btn.setEnabled(self.has_lyrics)
-        self.lyr_btn.setToolTip("" if self.has_lyrics else "No lyrics for this track")
+        label = "Lyrics" if self.has_lyrics else "No lyrics"
+        if self.lyr_btn.text() != label:
+            self.lyr_btn.setText(label)
+            fm = QFontMetrics(theme.body_font(max(10, int((self.lyr_btn.d - 4) * 0.32)), QFont.DemiBold))
+            self.lyr_btn.setFixedWidth(self.lyr_btn.d + fm.horizontalAdvance(label) + 22)
+        self.lyr_btn.setToolTip("" if self.has_lyrics else "No lyrics found for this track")
 
 
 class NowPlayingPage(QWidget):

@@ -449,7 +449,7 @@ class SettingsPage(QWidget):
         self.mode_bar.setVisible(t.supports_mode_toggle)
         if t.supports_mode_toggle:
             self.mode_label.setText(
-                "Studio Background" if t.id == "liquid_metal" else "Appearance Mode"
+                "Background" if t.id == "liquid_metal" else "Appearance"
             )
             self.mode_light_btn.blockSignals(True)
             self.mode_dark_btn.blockSignals(True)

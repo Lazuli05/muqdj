@@ -303,7 +303,7 @@ class Skin:
         rp.resetTransform()
         rp.setClipping(False)
         rp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        rp.fillRect(refl.rect(), vgrad(0, h, [(0, QColor(0, 0, 0, strength)), (1, QColor(0, 0, 0, 0))]))
+        rp.fillRect(refl.rect(), vgrad(0, h, [(0, QColor(0, 0, 0, strength)), (0.45, QColor(0, 0, 0, strength // 4)), (1, QColor(0, 0, 0, 0))]))
         rp.end()
         p.drawImage(QPointF(inner.left(), area.top() + 3 - (box.bottom() - inner.bottom())), refl)
 

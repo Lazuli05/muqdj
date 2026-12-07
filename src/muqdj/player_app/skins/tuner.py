@@ -105,22 +105,22 @@ class TunerSkin(Skin):
         p.drawLine(QPointF(r.left(), r.bottom() - 1.5), QPointF(r.right(), r.bottom() - 1.5))
 
     def nav_button_size(self, b):
-        fm = QFontMetrics(theme.display_font(9, 1.6))
-        return fm.horizontalAdvance(b.label.upper()) + 50, 58
+        fm = QFontMetrics(theme.body_font(14, QFont.DemiBold))
+        return fm.horizontalAdvance(b.label) + 50, 58
 
     def nav_button(self, p, b):
         r = QRectF(b.rect())
         on = b.isChecked()
-        col = ICE if on else (QColor("#e6edf4") if b.hover else QColor("#7f8b99"))
+        col = ICE if on else (QColor("#ffffff") if b.hover else QColor("#b4c0cc"))
         if on:
             p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height()),
                        vgrad(r.top(), r.bottom(), [(0, qc(ICE, 0)), (1, qc(ICE, 26))]))
             p.fillRect(QRectF(r.left() + 8, r.bottom() - 3, r.width() - 16, 2),
                        hgrad(r.left(), r.right(), [(0, qc(ICE, 0)), (0.5, ICE), (1, qc(ICE, 0))]))
         isz = 16
-        f = theme.display_font(9, 1.6)
+        f = theme.body_font(14, QFont.DemiBold)
         fm = QFontMetrics(f)
-        label = b.label.upper()
+        label = b.label
         tw = isz + 8 + fm.horizontalAdvance(label)
         x = r.center().x() - tw / 2
         glow_icon(p, b, QRectF(x, r.center().y() - isz / 2, isz, isz), col, 1.0, on)
@@ -340,16 +340,16 @@ class TunerSkin(Skin):
         page.artist_btn.setFont(theme.body_font(16 if compact else 19))
         page.album_btn.setFont(theme.body_font(13))
         for w_ in (page.specs_lbl, page.dj_match_lbl):
-            w_.setFont(theme.display_font(8, 1.6))
+            w_.setFont(theme.display_font(9, 1.4))
         for w_ in (page.pos, page.dur):
             w_.setFont(theme.display_font(9, 1.2))
         colour_label(page.title, INK)
         colour_label(page.artist_btn, ICE)
         colour_label(page.album_btn, SUB)
-        colour_label(page.specs_lbl, "#6c7987")
+        colour_label(page.specs_lbl, "#9aa7b5")
         colour_label(page.dj_match_lbl, ICE)
         colour_label(page.pos, "#b9c4cf")
-        colour_label(page.dur, "#6c7987")
+        colour_label(page.dur, "#9aa7b5")
 
     def style_accent(self, page, c):
         colour_label(page.artist_btn, ICE)
@@ -366,7 +366,7 @@ class TunerSkin(Skin):
         body.addWidget(CoverColumn(page.cover, [page.vis], 10), 0)
         right = box("v")
         right.addLayout(self.info_block(page))
-        right.addSpacing(12)
+        right.addSpacing(20)
         right.addWidget(page.beat)
         page.beat.show()
         right.addSpacing(12)
