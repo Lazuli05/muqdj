@@ -4,21 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "muqdj"
-version = "0.1.0"
-description = "Encode a music library into MuQ-MuLan embeddings for nearest-neighbour DJ playback"
+dynamic = ["version"]
+description = "Local AI-powered DJ, semantic music encoder, and smart tagger powered by MuQ-MuLan"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "muq>=0.1",
-    "torch>=2.3",
-    "transformers>=4.45,<4.50",
     "numpy>=1.26",
     "av>=12",
     "mutagen>=1.47",
 ]
 
 [project.optional-dependencies]
+encoder = [
+    "muq>=0.1",
+    "torch>=2.3",
+    "transformers>=4.45,<4.50",
+]
 gui = ["PySide6>=6.7"]
 build = ["pyinstaller>=6.10"]
+all = [
+    "muq>=0.1",
+    "torch>=2.3",
+    "transformers>=4.45,<4.50",
+    "PySide6>=6.7",
+]
 
 [project.scripts]
 muqdj = "muqdj.cli:main"
@@ -27,6 +36,9 @@ muqdj = "muqdj.cli:main"
 muqdj-encoder = "muqdj.encoder_app.main:main"
 muqdj-player = "muqdj.player_app.main:main"
 muqdj-tagger = "muqdj.tagger_app.main:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "muqdj.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

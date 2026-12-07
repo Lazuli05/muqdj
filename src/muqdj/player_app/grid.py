@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QRadialGradient, QTransform
+from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient,
+                           QTransform)
 from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 
 from . import theme
@@ -40,6 +41,8 @@ class TileModel(QAbstractListModel):
         return len(self.tiles)
 
     def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or index.row() >= len(self.tiles):
+            return None
         if role == Qt.UserRole:
             return self.tiles[index.row()]
         if role == Qt.DisplayRole:
@@ -59,6 +62,8 @@ class TileDelegate(QStyledItemDelegate):
         if img is None or img.isNull():
             ph = self._placeholders.get(album.key)
             if ph is None:
+                if len(self._placeholders) > 300:
+                    self._placeholders.clear()
                 ph = self._placeholders[album.key] = placeholder_cover(album.key, 300, album.title)
             return ph
         return img
@@ -69,9 +74,11 @@ class TileDelegate(QStyledItemDelegate):
 
     def paint(self, p: QPainter, option, index):
         tile: Tile = index.data(Qt.UserRole)
+        if tile is None:
+            return
         r = QRectF(option.rect)
         pad = 14
-        side = r.width() - pad * 2
+        side = max(10.0, r.width() - pad * 2)
         cover = QRectF(r.left() + pad, r.top() + pad, side, side)
         tx, ty, hx, hy, amt = self.view.tilt_of(index.row())
         hovered = bool(option.state & QStyle.State_MouseOver)
@@ -87,14 +94,15 @@ class TileDelegate(QStyledItemDelegate):
         p.fillRect(QRectF(cover.left() - 10, cover.bottom() - side * 0.25, side + 20, side * 0.45), sh)
 
         c = cover.center()
-        tr = QTransform()
-        tr.translate(c.x(), c.y())
-        tr.rotate(tx * TILT_DEG, Qt.YAxis, 1200)
-        tr.rotate(-ty * TILT_DEG, Qt.XAxis, 1200)
-        s = 1 + LIFT * amt
-        tr.scale(s, s)
-        tr.translate(-c.x(), -c.y())
-        p.setTransform(tr, True)
+        if amt > 0.002:
+            tr = QTransform()
+            tr.translate(c.x(), c.y())
+            tr.rotate(tx * TILT_DEG, Qt.YAxis, 1200)
+            tr.rotate(-ty * TILT_DEG, Qt.XAxis, 1200)
+            s = 1 + LIFT * amt
+            tr.scale(s, s)
+            tr.translate(-c.x(), -c.y())
+            p.setTransform(tr, True)
 
         albums = tile.albums[:3]
         if len(tile.albums) > 1:
@@ -115,8 +123,10 @@ class TileDelegate(QStyledItemDelegate):
         path = self._draw_cover(p, front, img)
 
         if amt > 0.01:
-            hl = QRadialGradient(QPointF(front.left() + (hx + 1) / 2 * front.width(),
-                                         front.top() + (hy + 1) / 2 * front.height()), side * 0.75)
+            hl = QRadialGradient(
+                QPointF(front.left() + (hx + 1) / 2 * front.width(), front.top() + (hy + 1) / 2 * front.height()),
+                side * 0.75,
+            )
             hl.setColorAt(0, QColor(255, 255, 255, int(90 * amt)))
             hl.setColorAt(0.5, QColor(255, 255, 255, int(18 * amt)))
             hl.setColorAt(1, QColor(255, 255, 255, 0))
@@ -138,8 +148,11 @@ class TileDelegate(QStyledItemDelegate):
         f.setPixelSize(12)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(text_r.translated(0, 18), Qt.AlignLeft | Qt.AlignVCenter,
-                   p.fontMetrics().elidedText(tile.subtitle, Qt.ElideRight, int(side)))
+        p.drawText(
+            text_r.translated(0, 18),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            p.fontMetrics().elidedText(tile.subtitle, Qt.ElideRight, int(side)),
+        )
         p.restore()
 
     def _draw_cover(self, p: QPainter, rect: QRectF, img: QImage, dim: bool = False) -> QPainterPath:
@@ -151,8 +164,6 @@ class TileDelegate(QStyledItemDelegate):
         if dim:
             p.fillRect(rect, QColor(0, 0, 0, 90))
         gloss = QRectF(rect.left(), rect.top(), rect.width(), rect.height() * 0.5)
-        from PySide6.QtGui import QLinearGradient
-
         g = QLinearGradient(gloss.topLeft(), gloss.bottomLeft())
         g.setColorAt(0, QColor(255, 255, 255, 46))
         g.setColorAt(1, QColor(255, 255, 255, 0))
@@ -190,23 +201,33 @@ class CoverGrid(QListView):
         self.target = (0.0, 0.0)
         self.anim = QTimer(self)
         self.anim.timeout.connect(self._animate)
-        self.anim.start(16)
         self.clicked.connect(lambda i: self.opened.emit(i.data(Qt.UserRole)))
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._ctx)
-        state.covers.ready.connect(lambda *_: self.viewport().update())
+        state.covers.ready.connect(self._on_cover_ready)
+
+    def _on_cover_ready(self, *_):
+        if self.isVisible():
+            self.viewport().update()
 
     def set_tiles(self, tiles: list[Tile]):
         self.tilts.clear()
         self.hover_row = -1
+        self.anim.stop()
         self.m.set_tiles(tiles)
         self.scrollToTop()
 
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self.hover_row = -1
+        self.tilts.clear()
+        self.anim.stop()
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        w = self.width() - 2 * self.frameWidth() - self.style().pixelMetric(QStyle.PM_ScrollBarExtent) - 4
+        w = max(80, self.width() - 2 * self.frameWidth() - self.style().pixelMetric(QStyle.PM_ScrollBarExtent) - 4)
         cols = max(1, w // self.min_tile)
-        tw = w // cols
+        tw = max(80, w // cols)
         if self.gridSize() != QSize(tw, tw + 34):
             self.setGridSize(QSize(tw, tw + 34))
 
@@ -220,17 +241,24 @@ class CoverGrid(QListView):
         self.hover_row = idx.row() if idx.isValid() else -1
         if idx.isValid():
             r = self.visualRect(idx)
+            if r.width() <= 0:
+                return
             nx = max(-1.0, min(1.0, (e.position().x() - r.center().x()) / (r.width() / 2)))
             ny = max(-1.0, min(1.0, (e.position().y() - r.center().y() + 17) / (r.width() / 2)))
             self.target = (nx, ny)
             self.tilts.setdefault(self.hover_row, [0.0, 0.0, nx, ny, 0.0])
+            if not self.anim.isActive():
+                self.anim.start(16)
 
     def leaveEvent(self, e):
         self.hover_row = -1
+        if self.tilts and not self.anim.isActive():
+            self.anim.start(16)
         super().leaveEvent(e)
 
     def _animate(self):
-        if not self.tilts:
+        if not self.tilts or not self.isVisible():
+            self.anim.stop()
             return
         done = []
         for row, t in self.tilts.items():
@@ -245,9 +273,12 @@ class CoverGrid(QListView):
             if not active and abs(t[0]) < 0.003 and abs(t[1]) < 0.003 and t[4] < 0.01:
                 done.append(row)
             idx = self.m.index(row)
-            self.viewport().update(self.visualRect(idx).adjusted(-20, -20, 20, 20))
+            if idx.isValid():
+                self.viewport().update(self.visualRect(idx).adjusted(-20, -20, 20, 20))
         for row in done:
             del self.tilts[row]
+        if not self.tilts:
+            self.anim.stop()
 
     def _ctx(self, pos):
         idx = self.indexAt(pos)

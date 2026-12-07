@@ -16,6 +16,8 @@ if sys.platform == "win32":
     _ole32 = ctypes.windll.ole32
     _user32 = ctypes.windll.user32
     _user32.RegisterWindowMessageW.restype = wintypes.UINT
+    _user32.DestroyIcon.argtypes = [wintypes.HICON]
+    _user32.DestroyIcon.restype = wintypes.BOOL
 
 THB_ICON, THB_TOOLTIP, THB_FLAGS = 0x2, 0x4, 0x8
 THBF_ENABLED = 0x0
@@ -55,20 +57,37 @@ class ThumbBar:
         self.window, self.state = window, state
         self.ptr = None
         self.added = False
+        self._closed = False
         self.created_msg = _user32.RegisterWindowMessageW("TaskbarButtonCreated")
         self.icons = {n: _icon(n) for n in ("prev", "play", "pause", "next")}
-        state.media.playbackStateChanged.connect(lambda *_: self._update())
+        if hasattr(state, "playback_state_changed"):
+            state.playback_state_changed.connect(lambda *_: self._update())
+        else:
+            state.media.playbackStateChanged.connect(lambda *_: self._update())
 
     def _taskbar(self):
+        if self._closed:
+            return None
         if self.ptr is None:
-            ptr = ctypes.c_void_p()
-            hr = _ole32.CoCreateInstance(ctypes.byref(GUID("{56FDF344-FD6D-11d0-958A-006097C9A090}")), None,
-                                         CLSCTX_INPROC_SERVER, ctypes.byref(GUID("{EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF}")),
-                                         ctypes.byref(ptr))
-            if hr != 0 or not ptr:
+            try:
+                ptr = ctypes.c_void_p()
+                hr = _ole32.CoCreateInstance(
+                    ctypes.byref(GUID("{56FDF344-FD6D-11d0-958A-006097C9A090}")), None,
+                    CLSCTX_INPROC_SERVER, ctypes.byref(GUID("{EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF}")),
+                    ctypes.byref(ptr),
+                )
+                if hr != 0 or not ptr:
+                    return None
+                self.ptr = ptr
+                self._call(3, ctypes.HRESULT)
+            except OSError:
+                if self.ptr is not None:
+                    try:
+                        self._call(2, wintypes.ULONG)
+                    except Exception:
+                        pass
+                    self.ptr = None
                 return None
-            self.ptr = ptr
-            self._call(3, ctypes.HRESULT)
         return self.ptr
 
     def _call(self, index: int, restype, *args):
@@ -78,38 +97,51 @@ class ThumbBar:
         return fn(self.ptr, *args)
 
     def _buttons(self):
-        playing = self.state.media.playbackState() == QMediaPlayer.PlayingState
+        playing = (self.state.is_playing() if hasattr(self.state, "is_playing")
+                   else self.state.media.playbackState() == QMediaPlayer.PlayingState)
         spec = ((BACK, "prev", "Back"), (PLAY, "pause" if playing else "play", "Pause" if playing else "Play"),
                 (NEXT, "next", "Skip"))
         arr = (THUMBBUTTON * 3)()
         for b, (i, ic, tip) in zip(arr, spec):
             b.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS
             b.iId = i
-            b.hIcon = self.icons[ic]
+            b.hIcon = self.icons.get(ic, 0)
             b.szTip = tip
             b.dwFlags = THBF_ENABLED
         return arr
 
     def _add(self):
-        if self._taskbar() is None:
+        if self._closed or self._taskbar() is None:
             return
-        arr = self._buttons()
-        hwnd = wintypes.HWND(int(self.window.winId()))
-        self.added = self._call(15, ctypes.HRESULT, hwnd, wintypes.UINT(3), ctypes.cast(arr, ctypes.POINTER(THUMBBUTTON))) == 0
+        try:
+            arr = self._buttons()
+            hwnd = wintypes.HWND(int(self.window.winId()))
+            self.added = self._call(15, ctypes.HRESULT, hwnd, wintypes.UINT(3), ctypes.cast(arr, ctypes.POINTER(THUMBBUTTON))) == 0
+        except OSError:
+            self.added = False
 
     def _update(self):
-        if not self.added or self.ptr is None:
+        if self._closed or not self.added or self.ptr is None:
             return
-        arr = self._buttons()
-        hwnd = wintypes.HWND(int(self.window.winId()))
-        self._call(16, ctypes.HRESULT, hwnd, wintypes.UINT(3), ctypes.cast(arr, ctypes.POINTER(THUMBBUTTON)))
+        try:
+            arr = self._buttons()
+            hwnd = wintypes.HWND(int(self.window.winId()))
+            self._call(16, ctypes.HRESULT, hwnd, wintypes.UINT(3), ctypes.cast(arr, ctypes.POINTER(THUMBBUTTON)))
+        except OSError:
+            self.added = False
 
     def ensure(self):
-        if not self.added:
+        from PySide6.QtGui import QGuiApplication
+
+        if sys.platform != "win32" or QGuiApplication.platformName() != "windows":
+            return
+        if not self._closed and not self.added:
             self._add()
 
     def handle(self, message) -> bool:
         """Feed every native window message here; returns True when it was one of our buttons."""
+        if self._closed:
+            return False
         msg = wintypes.MSG.from_address(int(message))
         if msg.message == self.created_msg:
             self.added = False
@@ -121,3 +153,25 @@ class ThumbBar:
                 action()
                 return True
         return False
+
+    def close(self):
+        """Release COM ITaskbarList3 interface and destroy Win32 HICON handles."""
+        if self._closed:
+            return
+        self._closed = True
+        self.added = False
+        if self.ptr is not None:
+            try:
+                # IUnknown::Release is vtable slot 2
+                self._call(2, wintypes.ULONG)
+            except Exception:
+                pass
+            self.ptr = None
+        if sys.platform == "win32":
+            for hicon in self.icons.values():
+                if hicon:
+                    try:
+                        _user32.DestroyIcon(wintypes.HICON(hicon))
+                    except Exception:
+                        pass
+        self.icons.clear()

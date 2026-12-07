@@ -24,34 +24,47 @@ def selftest(report: str) -> int:
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--selftest":
         return selftest(sys.argv[2])
+
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
-    from PySide6.QtCore import Qt
+
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtWidgets import QApplication
 
+    from .. import qtutil
     from . import theme
     from .state import AppState
     from .window import MainWindow
 
+    qtutil.install_app_runtime("encoder")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName("MuQ DJ Encoder")
     app.setStyle(theme.Y2KStyle())
     app.setFont(theme.app_font())
-    check = theme.register_check_resource().replace("\\", "/")
+
+    # Quote-safe checkbox icon URL (works even when %TEMP% contains spaces like "Salix Lonsbury")
+    check = theme.register_check_resource()
     app.setStyleSheet(theme.STYLESHEET.replace(":/check", check))
-    app.setWindowIcon(theme.icon("encode", theme.AQUA, 64))
+    app.setWindowIcon(qtutil.app_icon("encoder"))
 
     state = AppState()
     win = MainWindow(state)
+
+    startup_error: str | None = None
     last = state.settings_store.value("last_db")
-    if len(sys.argv) > 1 and sys.argv[1].endswith(".db"):
+    if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".db"):
         last = sys.argv[1]
-    if last and Path(last).exists():
+    if last and Path(str(last)).exists():
         try:
-            state.open_db(last)
-        except Exception:
-            pass
+            state.open_db(str(last))
+        except Exception as e:
+            startup_error = f"Could not open {Path(str(last)).name}: {e}"
+    elif len(sys.argv) > 1 and sys.argv[1].lower().endswith(".db"):
+        startup_error = f"Database not found: {sys.argv[1]}"
+
     win.show()
+    if startup_error:
+        QTimer.singleShot(250, lambda msg=startup_error: state.toast.emit(msg))
     return app.exec()
 
 

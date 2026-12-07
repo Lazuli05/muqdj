@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
-                               QMainWindow, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+import numpy as np
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox,
+                               QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QPlainTextEdit,
+                               QPushButton, QSlider, QSpinBox, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from .. import __version__
-from . import theme
+from ..qtutil import app_icon, dark_title_bar
 from ..tagger_app.window import TaggerPanel
+from . import theme
 from .pages.albums import AlbumsPage
 from .pages.encoder import EncoderPage
 from .pages.map import MapPage
@@ -18,18 +23,23 @@ from .pages.playlists import PlaylistsPage
 from .state import PlayerState
 from .taskbar import ThumbBar
 from .tracks import fmt_time
-from .widgets import SeekBar, label
+from .widgets import BlobButton, LcdTelemetryStrip, SeekBar, label, placeholder_cover
+
+_TEXT_INPUT_TYPES = (QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox)
 
 
 class MiniBar(QFrame):
+    faceplate_requested = Signal()
+
     def __init__(self, state: PlayerState, go_player):
         super().__init__()
         self.setObjectName("MiniBar")
         self.setFixedHeight(76)
         self.state = state
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(18, 8, 22, 8)
-        lay.setSpacing(14)
+        lay.setContentsMargins(16, 8, 18, 8)
+        lay.setSpacing(12)
+
         self.thumb = QToolButton()
         self.thumb.setFixedSize(56, 56)
         self.thumb.setIconSize(QSize(52, 52))
@@ -38,8 +48,9 @@ class MiniBar(QFrame):
         self.thumb.setToolTip("Open the player")
         self.thumb.clicked.connect(go_player)
         lay.addWidget(self.thumb)
+
         info = QVBoxLayout()
-        info.setSpacing(0)
+        info.setSpacing(1)
         self.title = label("Nothing playing")
         self.title.setStyleSheet("font-weight: 700; font-size: 13px;")
         self.artist = label("Press DJ to let the music pick itself", "Faint")
@@ -47,65 +58,427 @@ class MiniBar(QFrame):
         info.addWidget(self.artist)
         box = self.info_box = QWidget()
         box.setLayout(info)
-        box.setFixedWidth(280)
+        box.setFixedWidth(250)
         lay.addWidget(box)
+
+        self.heart = BlobButton("heart", 32, checkable=True, tip="Favorite track (F)")
+        self.heart.clicked.connect(lambda: state.toggle_favorite())
+        lay.addWidget(self.heart)
+
         lay.addWidget(Transport(state, big=False))
+
         self.pos = label("0:00", "Faint")
         self.seek = SeekBar()
         self.dur = label("0:00", "Faint")
         lay.addWidget(self.pos)
         lay.addWidget(self.seek, 1)
         lay.addWidget(self.dur)
-        m = state.media
-        m.positionChanged.connect(lambda ms: (not self.seek.isSliderDown() and self.seek.setValue(ms),
-                                              self.pos.setText(fmt_time(ms / 1000))))
-        m.durationChanged.connect(lambda d: (self.seek.setRange(0, d), self.dur.setText(fmt_time(d / 1000))))
-        self.seek.seeked.connect(m.setPosition)
+
+        self.mute_btn = QToolButton()
+        self.mute_btn.setFixedSize(26, 26)
+        self.mute_btn.setCursor(Qt.PointingHandCursor)
+        self.mute_btn.setToolTip("Mute / Unmute (M)")
+        self.mute_btn.setStyleSheet("QToolButton { border: none; background: transparent; }")
+        self.mute_btn.clicked.connect(state.toggle_mute)
+        self.vol = QSlider(Qt.Horizontal)
+        self.vol.setRange(0, 100)
+        self.vol.setFixedWidth(74)
+        self.vol.setCursor(Qt.PointingHandCursor)
+        self.vol.setValue(int(round(state.volume * 100)))
+        self.vol.valueChanged.connect(lambda v: state.set_volume(v / 100.0))
+        self.mini_btn = BlobButton("mini", 32, tip="Car-Stereo Faceplate Mini-Player")
+        self.mini_btn.clicked.connect(self.faceplate_requested.emit)
+        lay.addWidget(self.mute_btn)
+        lay.addWidget(self.vol)
+        lay.addWidget(self.mini_btn)
+
+        state.position_changed.connect(
+            lambda ms: (not self.seek.isSliderDown() and self.seek.setValue(ms), self.pos.setText(fmt_time(ms / 1000)))
+        )
+        state.duration_changed.connect(lambda d: (self.seek.setRange(0, d), self.dur.setText(fmt_time(d / 1000))))
+        state.volume_changed.connect(self._sync_volume)
+        state.stats_changed.connect(self._sync_heart)
+        self.seek.seeked.connect(state.seek)
         state.track_changed.connect(self._track)
-        state.covers.ready.connect(lambda *_: self._thumb())
+        state.covers.ready.connect(self._cover_ready)
+        self._sync_volume(state.volume, state.muted)
+        self._thumb()
 
     def set_compact(self, compact: bool):
-        self.info_box.setFixedWidth(170 if compact else 280)
+        self.info_box.setFixedWidth(155 if compact else 250)
         self.pos.setVisible(not compact)
         self.dur.setVisible(not compact)
+        self.vol.setVisible(not compact)
         if self.state.current() is not None:
             self._track(self.state.current())
 
+    def _sync_volume(self, vol: float, muted: bool):
+        self.vol.blockSignals(True)
+        self.vol.setValue(int(round(vol * 100)))
+        self.vol.blockSignals(False)
+        ic = "mute" if (muted or vol <= 0.001) else "volume"
+        self.mute_btn.setIcon(theme.icon(ic, "#ff7a8a" if muted else theme.MUTED, size=16))
+
+    def _sync_heart(self):
+        fav = self.state.is_favorite(self.state.current())
+        self.heart.setChecked(fav)
+        self.heart.set_icon("heart_filled" if fav else "heart")
+
     def _track(self, tid):
-        t = self.state.tracks[tid]
-        self.title.setText(self.title.fontMetrics().elidedText(t.title, Qt.ElideRight, self.info_box.width() - 10))
-        self.artist.setText(t.artist)
+        t = self.state.tracks.get(tid)
+        if t is None:
+            return
+        avail = max(40, self.info_box.width() - 10)
+        self.title.setText(self.title.fontMetrics().elidedText(t.title, Qt.ElideRight, avail))
+        self.artist.setText(self.artist.fontMetrics().elidedText(t.artist or "Unknown artist", Qt.ElideRight, avail))
+        self._sync_heart()
         self._thumb()
 
-    def _thumb(self):
-        from PySide6.QtGui import QIcon, QPixmap
-
+    def _cover_ready(self, key: str, _size: int):
         a = self.state.album_of.get(self.state.current())
+        if a and a.key == key:
+            self._thumb()
+
+    def _thumb(self):
+        cur = self.state.current()
+        a = self.state.album_of.get(cur) if cur is not None else None
         img = self.state.covers.get(a, 300) if a else None
-        if img is not None and not img.isNull():
-            self.thumb.setIcon(QIcon(QPixmap.fromImage(img)))
+        if img is None or img.isNull():
+            if a is not None:
+                img = placeholder_cover(a.key, 120, a.title)
+            else:
+                self.thumb.setIcon(theme.icon("dj", theme.AQUA, size=26))
+                return
+        self.thumb.setIcon(QIcon(QPixmap.fromImage(img)))
 
 
-class Toast(QLabel):
+class Toast(QFrame):
+    """Floating aqua gloss notification bar with optional Undo action button and resize tracking."""
+
     def __init__(self, parent):
         super().__init__(parent)
-        self.setStyleSheet(f"background: {theme.AQUA_GLOSS}; color: #03202c; border: 1px solid #8fe9ff;"
-                           "border-radius: 16px; padding: 8px 20px; font-weight: 800; letter-spacing: 0.5px;")
-        self.effect = QGraphicsOpacityEffect(self)
-        self.setGraphicsEffect(self.effect)
+        self.setStyleSheet(
+            f"QFrame {{ background: {theme.AQUA_GLOSS}; border: 1px solid #8fe9ff; border-radius: 17px; }}"
+            "QLabel { color: #03202c; font-weight: 800; letter-spacing: 0.4px; background: transparent; }"
+            "QPushButton { background: rgba(3, 32, 44, 210); color: #9af3ff; border: 1px solid #083e54;"
+            " border-radius: 10px; padding: 3px 10px; font-family: 'Michroma'; font-size: 8px; font-weight: 700; }"
+            "QPushButton:hover { background: #03202c; color: white; }"
+        )
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(18, 7, 14, 7)
+        lay.setSpacing(12)
+        self._lbl = QLabel("")
+        self._btn = QPushButton("")
+        self._btn.setCursor(Qt.PointingHandCursor)
+        self._btn.hide()
+        self._btn.clicked.connect(self._trigger_action)
+        lay.addWidget(self._lbl)
+        lay.addWidget(self._btn)
+        self._cb = None
         self.hide()
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.hide)
 
-    def show_text(self, text: str):
-        self.setText(text)
-        self.adjustSize()
+    def _trigger_action(self):
+        cb = self._cb
+        self._cb = None
+        self.hide()
+        if cb is not None:
+            cb()
+
+    def reposition(self):
         p = self.parentWidget()
-        self.move((p.width() - self.width()) // 2, p.height() - self.height() - 100)
-        self.raise_()
+        if p is None or not self.isVisible():
+            return
+        self.adjustSize()
+        x = max(12, (p.width() - self.width()) // 2)
+        y = max(12, p.height() - self.height() - 96)
+        self.move(x, y)
+
+    def show_text(self, text: str):
+        self._cb = None
+        self._btn.hide()
+        self._lbl.setText(text)
+        self.adjustSize()
         self.show()
+        self.reposition()
+        self.raise_()
         self.timer.start(2600)
+
+    def show_action(self, text: str, action_label: str, callback):
+        self._cb = callback
+        self._lbl.setText(text)
+        self._btn.setText(action_label)
+        self._btn.show()
+        self.adjustSize()
+        self.show()
+        self.reposition()
+        self.raise_()
+        self.timer.start(5200)
+
+
+class MiniLedMeter(QWidget):
+    """Compact 10-band Winamp LED meter for the Car-Stereo Faceplate Mini-Player."""
+
+    def __init__(self, state: PlayerState):
+        super().__init__()
+        self.state = state
+        self.frames: np.ndarray | None = None
+        self.levels = np.zeros(10, np.float32)
+        self.setFixedSize(96, 32)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        state.spectrum_ready.connect(self._on_spec)
+        state.playback_state_changed.connect(lambda *_: self._sync())
+        state.track_changed.connect(lambda *_: setattr(self, "frames", None))
+
+    def _on_spec(self, tid: int, frames):
+        if tid == self.state.current():
+            self.frames = frames
+            self._sync()
+
+    def _sync(self):
+        if self.isVisible() and (self.state.is_playing() or float(self.levels.max()) > 0.01):
+            if not self._timer.isActive():
+                self._timer.start()
+        else:
+            self._timer.stop()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._sync()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._timer.stop()
+
+    def _tick(self):
+        if not self.isVisible():
+            self._timer.stop()
+            return
+        if self.state.is_playing() and self.frames is not None and len(self.frames):
+            i = int(self.state.position() / 1000.0 * 30)
+            if 0 <= i < len(self.frames):
+                row = self.frames[i]
+                # Downsample 24 bands -> 10 bands
+                idx = np.linspace(0, len(row) - 1, 10).astype(int)
+                target = row[idx]
+            else:
+                target = np.zeros(10, np.float32)
+        else:
+            target = np.zeros(10, np.float32)
+        self.levels = np.maximum(target, np.maximum(0.0, self.levels - 0.08))
+        self.update()
+        if not self.state.is_playing() and float(self.levels.max()) < 0.01:
+            self.levels.fill(0.0)
+            self.update()
+            self._timer.stop()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.fillRect(r, QColor(theme.LCD_BG))
+        p.setPen(QColor("#113a47"))
+        p.drawRoundedRect(r, 6, 6)
+        inner = r.adjusted(4, 4, -4, -4)
+        n = len(self.levels)
+        bw = inner.width() / n
+        w = max(2.0, bw * 0.65)
+        rows = 6
+        ch = inner.height() / rows
+        p.setPen(Qt.NoPen)
+        for i in range(n):
+            x = inner.left() + i * bw + (bw - w) * 0.5
+            lit = int(round(float(self.levels[i]) * rows))
+            for k in range(rows):
+                y = inner.bottom() - (k + 1) * ch + 1
+                c = QColor("#ff5298" if k == rows - 1 else (theme.IRIS_A if k >= rows - 2 else theme.LCD_ON))
+                p.setBrush(c if k < lit else QColor(theme.LCD_GHOST))
+                p.drawRoundedRect(QRectF(x, y, w, max(1.5, ch - 1.5)), 1, 1)
+
+
+class FaceplateMiniWindow(QWidget):
+    """Toggleable always-on-top 2000s car-stereo brushed-chrome head-unit (~480x118px)."""
+
+    restore_requested = Signal()
+
+    def __init__(self, state: PlayerState):
+        super().__init__(None, Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.state = state
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setFixedSize(486, 122)
+        self._drag_offset: QPoint | None = None
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+        plate = QFrame()
+        plate.setObjectName("MiniFaceplate")
+        outer.addWidget(plate)
+
+        lay = QVBoxLayout(plate)
+        lay.setContentsMargins(14, 10, 14, 10)
+        lay.setSpacing(8)
+
+        # Top faceplate row: Recessed Aqua LCD + Mini LED meter
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.lcd = LcdTelemetryStrip(height=34, marquee=True)
+        self.meter = MiniLedMeter(state)
+        top.addWidget(self.lcd, 1)
+        top.addWidget(self.meter)
+        lay.addLayout(top)
+
+        # Bottom chrome control row
+        bot = QHBoxLayout()
+        bot.setSpacing(8)
+        self.back_btn = BlobButton("prev", 36, tip="Back")
+        self.play_btn = BlobButton("play", 42, tip="Play / Pause")
+        self.next_btn = BlobButton("next", 36, tip="Skip")
+        self.dj_btn = BlobButton("dj", 34, "DJ", checkable=True, tip="AI DJ")
+        self.heart_btn = BlobButton("heart", 34, checkable=True, tip="Favorite")
+        self.restore_btn = BlobButton("expand", 34, "FULL", tip="Restore full player window")
+        for b in (self.back_btn, self.play_btn, self.next_btn, self.dj_btn, self.heart_btn):
+            bot.addWidget(b)
+        bot.addStretch(1)
+        bot.addWidget(self.restore_btn)
+        lay.addLayout(bot)
+
+        self.back_btn.clicked.connect(state.back)
+        self.play_btn.clicked.connect(state.toggle)
+        self.next_btn.clicked.connect(state.next)
+        self.dj_btn.clicked.connect(state.dj_button)
+        self.heart_btn.clicked.connect(lambda: state.toggle_favorite())
+        self.restore_btn.clicked.connect(self.restore_requested.emit)
+
+        state.track_changed.connect(self._sync)
+        state.playback_state_changed.connect(self._sync)
+        state.mode_changed.connect(self._sync)
+        state.stats_changed.connect(self._sync)
+        state.audio_specs_ready.connect(lambda *_: self._sync())
+        self._sync()
+
+    def _sync(self, *_):
+        s = self.state
+        playing = s.is_playing()
+        self.play_btn.set_icon("pause" if playing else "play")
+        self.dj_btn.setChecked(s.dj_on)
+        cur = s.current()
+        fav = s.is_favorite(cur)
+        self.heart_btn.setChecked(fav)
+        self.heart_btn.set_icon("heart_filled" if fav else "heart")
+        if cur is not None and cur in s.tracks:
+            t = s.tracks[cur]
+            spec = s.specs_cache.get(cur)
+            bits = [t.title]
+            if t.artist:
+                bits.append(t.artist)
+            if spec and spec.lcd_summary():
+                bits.append(spec.lcd_summary())
+            if s.dj_on:
+                bits.append("DJ ON")
+            self.lcd.set_left("  —  ".join(bits))
+        else:
+            self.lcd.set_left("MUQ·DJ HEAD UNIT  ·  STANDBY")
+        self.lcd.set_active(playing)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._drag_offset = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._drag_offset is not None and e.buttons() & Qt.LeftButton:
+            self.move(e.globalPosition().toPoint() - self._drag_offset)
+            e.accept()
+
+    def mouseReleaseEvent(self, e):
+        self._drag_offset = None
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, _):
+        self.restore_requested.emit()
+
+
+class WelcomeOverlay(QWidget):
+    """Chrome-and-aqua Connect Library welcome view shown when no .db is open."""
+
+    open_requested = Signal()
+    open_recent_requested = Signal(str)
+    encoder_requested = Signal()
+
+    def __init__(self, state: PlayerState):
+        super().__init__()
+        self.state = state
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignCenter)
+
+        card = QFrame()
+        card.setObjectName("WelcomeCard")
+        card.setFixedWidth(520)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(36, 32, 36, 30)
+        cl.setSpacing(14)
+
+        ico = QLabel()
+        ico.setPixmap(app_icon("player").pixmap(68, 68))
+        ico.setAlignment(Qt.AlignCenter)
+        cl.addWidget(ico)
+
+        t1 = label("MUQ·DJ PLAYER", "Title")
+        t1.setAlignment(Qt.AlignCenter)
+        t2 = label(
+            "Connect an embeddings database (.db) to unlock the AI DJ, Sonic Map, Auto-Genres, and Visualizer.",
+            "Sub",
+            wrap=True,
+        )
+        t2.setAlignment(Qt.AlignCenter)
+        cl.addWidget(t1)
+        cl.addWidget(t2)
+        cl.addSpacing(6)
+
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        open_btn = QPushButton("OPEN DATABASE (.DB)…")
+        open_btn.setObjectName("PillAqua")
+        open_btn.setCursor(Qt.PointingHandCursor)
+        open_btn.clicked.connect(self.open_requested.emit)
+        enc_btn = QPushButton("LAUNCH ENCODER")
+        enc_btn.setObjectName("Pill")
+        enc_btn.setCursor(Qt.PointingHandCursor)
+        enc_btn.clicked.connect(self.encoder_requested.emit)
+        row.addStretch(1)
+        row.addWidget(open_btn)
+        row.addWidget(enc_btn)
+        row.addStretch(1)
+        cl.addLayout(row)
+
+        self.recent_head = label("RECENT DATABASES", "Section")
+        self.recent_head.setAlignment(Qt.AlignCenter)
+        cl.addSpacing(8)
+        cl.addWidget(self.recent_head)
+        self.recent_box = QVBoxLayout()
+        self.recent_box.setSpacing(6)
+        cl.addLayout(self.recent_box)
+
+        lay.addWidget(card)
+        self.refresh_recent()
+
+    def refresh_recent(self):
+        while self.recent_box.count():
+            item = self.recent_box.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        rec = self.state.recent_dbs()
+        self.recent_head.setVisible(bool(rec))
+        for p in rec[:5]:
+            btn = QPushButton(f"{Path(p).name}   —   {Path(p).parent}")
+            btn.setObjectName("Pill")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, path=p: self.open_recent_requested.emit(path))
+            self.recent_box.addWidget(btn)
 
 
 class MainWindow(QMainWindow):
@@ -113,9 +486,12 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.state = state
         self.setWindowTitle("MuQ DJ · Player")
+        self.setWindowIcon(app_icon("player"))
         self.resize(1440, 900)
-        self.setMinimumSize(700, 720)
+        self.setMinimumSize(760, 680)
         self.compact: bool | None = None
+        self._closed = False
+
         root = QWidget()
         root.setObjectName("Root")
         self.setCentralWidget(root)
@@ -130,10 +506,10 @@ class MainWindow(QMainWindow):
         side.setObjectName("Sidebar")
         side.setFixedWidth(112)
         sl = QVBoxLayout(side)
-        sl.setContentsMargins(14, 20, 14, 16)
-        sl.setSpacing(10)
+        sl.setContentsMargins(14, 18, 14, 14)
+        sl.setSpacing(9)
         logo = label()
-        logo.setPixmap(theme.icon_pixmap("dj", theme.AQUA, 40))
+        logo.setPixmap(theme.icon_pixmap("dj", theme.AQUA, 38))
         logo.setAlignment(Qt.AlignCenter)
         sl.addWidget(logo)
         b1 = label("MUQ·DJ", "Brand")
@@ -142,7 +518,7 @@ class MainWindow(QMainWindow):
         b2.setAlignment(Qt.AlignCenter)
         sl.addWidget(b1)
         sl.addWidget(b2)
-        sl.addSpacing(18)
+        sl.addSpacing(14)
 
         self.stack = QStackedWidget()
         self.tabs = QButtonGroup(self)
@@ -152,55 +528,257 @@ class MainWindow(QMainWindow):
         self.player = NowPlayingPage(state)
         self.tagger = TaggerPanel(header=True)
         self.encoder = EncoderPage(state)
-        tabs = [("PLAYER", "player", self.player), ("ALBUMS", "albums", self.albums),
-                ("PLAYLISTS", "playlists", self.playlists), ("MAP", "map", self.map),
-                ("TAGGER", "tag", self.tagger), ("ENCODER", "encode", self.encoder)]
+
+        # Guarded TaggerPanel integration contract
+        if hasattr(self.tagger, "before_apply"):
+            self.tagger.before_apply.connect(state.release_file_if_playing)
+        if hasattr(self.tagger, "tags_applied"):
+            self.tagger.tags_applied.connect(state.on_tagger_applied)
+
+        tabs = [
+            ("PLAYER", "player", self.player),
+            ("ALBUMS", "albums", self.albums),
+            ("PLAYLISTS", "playlists", self.playlists),
+            ("MAP", "map", self.map),
+            ("TAGGER", "tag", self.tagger),
+            ("ENCODER", "encode", self.encoder),
+        ]
         self.player_tab = 0
+        self.albums_tab = 1
+        self.map_tab = 3
+        self.tagger_tab = 4
+        self.encoder_tab = 5
         for i, (name, ic, page) in enumerate(tabs):
             b = QToolButton()
             b.setObjectName("SideTab")
             b.setText(name)
-            b.setIcon(theme.icon(ic, theme.MUTED, "#03202c", 26))
-            b.setIconSize(QSize(26, 26))
+            b.setIcon(theme.icon(ic, theme.MUTED, "#03202c", 24))
+            b.setIconSize(QSize(24, 24))
             b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.setFixedSize(84, 74)
+            b.setFixedSize(84, 70)
             self.tabs.addButton(b, i)
             sl.addWidget(b, 0, Qt.AlignHCenter)
             self.stack.addWidget(page)
+
+        self.welcome = WelcomeOverlay(state)
+        self.welcome.open_requested.connect(self.open_db_dialog)
+        self.welcome.open_recent_requested.connect(self._open_db_safe)
+        self.welcome.encoder_requested.connect(self.encoder.open_encoder)
+        self.welcome_idx = self.stack.addWidget(self.welcome)
+
         self.tabs.button(0).setChecked(True)
         self.tabs.idClicked.connect(self.go)
         sl.addStretch(1)
-        self.db_label = label("", "Faint", wrap=True)
-        self.db_label.setAlignment(Qt.AlignCenter)
-        sl.addWidget(self.db_label)
+
+        self.db_badge = QPushButton("NO DB\nClick to open")
+        self.db_badge.setObjectName("DbBadge")
+        self.db_badge.setCursor(Qt.PointingHandCursor)
+        self.db_badge.setToolTip("Switch database, reload library, or enter Faceplate mode")
+        self.db_badge.clicked.connect(self._db_badge_menu)
+        sl.addWidget(self.db_badge)
+
         main.addWidget(side)
         main.addWidget(self.stack, 1)
 
         self.mini = MiniBar(state, lambda: self.go(self.player_tab))
+        self.mini.faceplate_requested.connect(self.enter_faceplate)
+        self.player.faceplate_requested.connect(self.enter_faceplate)
         outer.addWidget(self.mini)
-        self.go(self.player_tab)
+
+        self.faceplate = FaceplateMiniWindow(state)
+        self.faceplate.restore_requested.connect(self.exit_faceplate)
+
         self.toast = Toast(root)
         state.toast.connect(self.toast.show_text)
+        state.toast_action.connect(self.toast.show_action)
         state.track_changed.connect(self._title_track)
-        self.thumbbar = ThumbBar(self, state) if sys.platform == "win32" else None
-        state.library_changed.connect(lambda: self.db_label.setText(
-            f"{state.db.path.name}\n{len(state.tracks):,} tracks"))
+        state.library_changed.connect(self._on_library_changed)
 
-        for keys, fn in (("Space", state.toggle), ("Ctrl+Right", state.next), ("Ctrl+Left", state.back),
-                         ("Ctrl+D", state.dj_button), ("Ctrl+Shift+Right", state.dj_skip),
-                         ("Ctrl+R", state.dj_reseed)):
+        # Cross-page navigation signals from TrackList / NowPlaying
+        state.navigate_album.connect(self._nav_album)
+        state.navigate_artist.connect(self._nav_artist)
+        state.navigate_map.connect(self._nav_map)
+        state.navigate_tagger.connect(self._nav_tagger)
+
+        self.thumbbar = ThumbBar(self, state) if sys.platform == "win32" else None
+
+        # Restore persisted geometry & tab
+        geo = state.settings.value("window_geometry")
+        if isinstance(geo, QByteArray) and not geo.isEmpty():
+            self.restoreGeometry(geo)
+        try:
+            saved_tab = int(state.settings.value("last_tab", 0))
+        except (TypeError, ValueError):
+            saved_tab = 0
+        self._active_tab = saved_tab if 0 <= saved_tab < len(tabs) else 0
+        self.go(self._active_tab)
+        self._sync_welcome()
+
+        # Global shortcuts (non-conflicting) + app-level eventFilter for Space / media keys / arrows
+        for keys, fn in (
+            ("Ctrl+Right", state.next),
+            ("Ctrl+Left", state.back),
+            ("Ctrl+D", state.dj_button),
+            ("Ctrl+Shift+Right", state.dj_skip),
+            ("Ctrl+R", state.dj_reseed),
+            ("Ctrl+O", self.open_db_dialog),
+        ):
             sc = QShortcut(QKeySequence(keys), self)
             sc.setContext(Qt.WindowShortcut)
-            sc.activated.connect(lambda f=fn: None if isinstance(self.focusWidget(), QLineEdit) else f())
+            sc.activated.connect(lambda f=fn: None if self._in_text_input() else f())
+
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+    def _in_text_input(self) -> bool:
+        fw = self.focusWidget()
+        return isinstance(fw, _TEXT_INPUT_TYPES)
+
+    def _is_descendant(self, widget: QWidget | None, ancestor: QWidget) -> bool:
+        cur = widget
+        while cur is not None:
+            if cur is ancestor:
+                return True
+            cur = cur.parentWidget()
+        return False
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and (self.isActiveWindow() or self.faceplate.isActiveWindow()):
+            key = event.key()
+            mods = event.modifiers()
+
+            # Hardware media keys always work
+            if key in (Qt.Key_MediaPlay, Qt.Key_MediaPause, Qt.Key_MediaTogglePlayPause):
+                self.state.toggle()
+                return True
+            if key == Qt.Key_MediaNext:
+                self.state.next()
+                return True
+            if key == Qt.Key_MediaPrevious:
+                self.state.back()
+                return True
+            if key == Qt.Key_MediaStop:
+                self.state.stop()
+                return True
+
+            fw = QApplication.focusWidget()
+            if isinstance(fw, _TEXT_INPUT_TYPES):
+                return False
+
+            if key == Qt.Key_Space and mods == Qt.NoModifier:
+                if isinstance(fw, QAbstractButton):
+                    return False
+                if isinstance(fw, QAbstractItemView) and self._is_descendant(fw, self.tagger):
+                    return False
+                self.state.toggle()
+                return True
+
+            if mods in (Qt.NoModifier, Qt.ShiftModifier) and not isinstance(fw, QAbstractItemView):
+                if key == Qt.Key_Right:
+                    self.state.seek_relative(15_000 if mods & Qt.ShiftModifier else 5_000)
+                    return True
+                if key == Qt.Key_Left:
+                    self.state.seek_relative(-15_000 if mods & Qt.ShiftModifier else -5_000)
+                    return True
+            if mods == Qt.NoModifier:
+                if key == Qt.Key_M:
+                    self.state.toggle_mute()
+                    return True
+                if key == Qt.Key_F:
+                    self.state.toggle_favorite()
+                    return True
+        return super().eventFilter(obj, event)
+
+    def _nav_album(self, album):
+        self.go(self.albums_tab)
+        self.albums.open_album(album)
+
+    def _nav_artist(self, artist: str):
+        self.go(self.albums_tab)
+        self.albums.open_artist_by_name(artist)
+
+    def _nav_map(self, tid: int):
+        self.go(self.map_tab)
+        self.map.focus_track(tid)
+
+    def _nav_tagger(self, paths: list[str]):
+        self.go(self.tagger_tab)
+        if hasattr(self.tagger, "scan"):
+            self.tagger.scan([Path(p) for p in paths])
+
+    def enter_faceplate(self):
+        self.faceplate._sync()
+        if not self.faceplate.isVisible():
+            pos = self.pos()
+            self.faceplate.move(max(24, pos.x() + 60), max(24, pos.y() + 60))
+        self.hide()
+        self.faceplate.show()
+        self.faceplate.raise_()
+        self.faceplate.activateWindow()
+
+    def exit_faceplate(self):
+        self.faceplate.hide()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _open_db_safe(self, path: str):
+        try:
+            self.state.open_db(path)
+        except Exception as exc:
+            self.state.toast.emit(f"Couldn't open database: {exc}")
+
+    def open_db_dialog(self):
+        start_dir = str(self.state.db.path.parent) if self.state.db else str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open a MuQ DJ database", start_dir, "Embedding database (*.db);;All files (*)"
+        )
+        if path:
+            self._open_db_safe(path)
+
+    def _db_badge_menu(self):
+        m = QMenu(self)
+        m.addAction(theme.icon("folder"), "Open Database (.db)…", self.open_db_dialog)
+        rec = self.state.recent_dbs()
+        if rec:
+            sub = m.addMenu(theme.icon("playlists"), "Recent Databases")
+            for p in rec:
+                sub.addAction(Path(p).name.replace("&", "&&"), lambda path=p: self._open_db_safe(path))
+        if self.state.db is not None:
+            m.addAction(theme.icon("refresh"), "Reload Library", self.encoder.reload)
+        m.addSeparator()
+        m.addAction(theme.icon("mini"), "Car-Stereo Faceplate Mode", self.enter_faceplate)
+        m.exec(self.db_badge.mapToGlobal(QPoint(self.db_badge.width() + 6, 0)))
+
+    def _on_library_changed(self):
+        if self.state.db is not None:
+            name = self.state.db.path.name
+            if len(name) > 13:
+                name = name[:11] + "…"
+            self.db_badge.setText(f"{name}\n{len(self.state.tracks):,} tracks")
+            self.db_badge.setToolTip(f"{self.state.db.path}\nClick to switch database or reload")
+        else:
+            self.db_badge.setText("NO DB\nClick to open")
+        self.welcome.refresh_recent()
+        self._sync_welcome()
+
+    def _sync_welcome(self):
+        if self.state.db is None and self._active_tab not in (self.tagger_tab, self.encoder_tab):
+            self.stack.setCurrentIndex(self.welcome_idx)
+            self.mini.setVisible(False)
+        else:
+            self.stack.setCurrentIndex(self._active_tab)
+            self.mini.setVisible(self._active_tab != self.player_tab)
 
     def _title_track(self, tid):
         t = self.state.tracks.get(tid)
         self.setWindowTitle((f"{t.title} — {t.artist}" if t.artist else t.title) if t else "MuQ DJ · Player")
 
     def nativeEvent(self, kind, message):
-        if self.thumbbar is not None and self.thumbbar.handle(message):
+        if kind == b"windows_generic_MSG" and self.thumbbar is not None and self.thumbbar.handle(message):
             return True, 0
         return super().nativeEvent(kind, message)
 
@@ -211,6 +789,8 @@ class MainWindow(QMainWindow):
             self.compact = compact
             self.mini.set_compact(compact)
             self.albums.set_compact(compact)
+        if hasattr(self, "toast"):
+            self.toast.reposition()
 
     def changeEvent(self, e):
         super().changeEvent(e)
@@ -218,15 +798,41 @@ class MainWindow(QMainWindow):
             self.encoder.check_for_changes()
 
     def go(self, i: int):
-        self.tabs.button(i).setChecked(True)
-        self.stack.setCurrentIndex(i)
-        self.mini.setVisible(i != self.player_tab)
+        self._active_tab = i
+        btn = self.tabs.button(i)
+        if btn is not None:
+            btn.setChecked(True)
+        self.state.settings.setValue("last_tab", i)
+        self._sync_welcome()
 
     def showEvent(self, e):
         super().showEvent(e)
         if sys.platform == "win32":
-            from ..qtutil import dark_title_bar
-
             dark_title_bar(int(self.winId()))
             if self.thumbbar is not None:
                 QTimer.singleShot(800, self.thumbbar.ensure)
+
+    def closeEvent(self, e):
+        if not self._closed:
+            self._closed = True
+            self.state.settings.setValue("window_geometry", self.saveGeometry())
+            self.state.settings.setValue("last_tab", self._active_tab)
+            app = QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self)
+            try:
+                self.faceplate.close()
+            except Exception:
+                pass
+            if hasattr(self.tagger, "shutdown"):
+                try:
+                    self.tagger.shutdown()
+                except Exception:
+                    pass
+            if self.thumbbar is not None:
+                try:
+                    self.thumbbar.close()
+                except Exception:
+                    pass
+            self.state.shutdown()
+        super().closeEvent(e)

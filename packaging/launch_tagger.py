@@ -1,5 +1,16 @@
+import multiprocessing
 import sys
 
-from muqdj.tagger_app.main import main
+from muqdj.core.logging_util import ensure_stdio
 
-sys.exit(main())
+
+def _run():
+    multiprocessing.freeze_support()
+    ensure_stdio()
+    from muqdj.tagger_app.main import main
+
+    return main()
+
+
+if __name__ == "__main__":
+    sys.exit(_run())

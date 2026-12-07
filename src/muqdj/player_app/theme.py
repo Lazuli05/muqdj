@@ -177,6 +177,35 @@ QScrollBar::handle:horizontal {{ background: #3a434f; border-radius: 4px; min-wi
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; border: none; width: 0; height: 0; }}
 QSplitter::handle {{ background: transparent; }}
 QInputDialog, QMessageBox {{ background: {PANEL}; }}
+
+QPushButton#DbBadge {{ background: rgba(12, 16, 22, 180); border: 1px solid {EDGE}; border-top-color: #4b5563;
+    border-radius: 12px; color: {MUTED}; font-size: 10px; padding: 6px 5px; text-align: center; }}
+QPushButton#DbBadge:hover {{ border-color: {AQUA}; color: {TEXT}; background: rgba(24, 34, 46, 220); }}
+
+QPushButton#SubTab {{ background: {CHROME}; border: 1px solid #3a4350; border-top-color: #6d7888; border-radius: 11px;
+    color: {MUTED}; font-family: "Michroma"; font-size: 8px; letter-spacing: 1px; padding: 4px 12px; }}
+QPushButton#SubTab:hover {{ color: {TEXT}; background: {CHROME_HOVER}; }}
+QPushButton#SubTab:checked {{ background: {AQUA_GLOSS}; color: #03202c; border-color: #8fe9ff; border-top-color: #e6fbff; }}
+
+QPushButton#MiniChip {{ background: rgba(16, 22, 30, 190); border: 1px solid #384352; border-radius: 10px;
+    color: {MUTED}; font-family: "Michroma"; font-size: 8px; letter-spacing: 0.8px; padding: 3px 9px; }}
+QPushButton#MiniChip:hover {{ border-color: {AQUA}; color: {TEXT}; }}
+QPushButton#MiniChip:checked {{ background: {AQUA_GLOSS}; color: #03202c; border-color: #8fe9ff; }}
+
+QPushButton#LinkBtn {{ background: transparent; border: none; padding: 0; text-align: left; }}
+QPushButton#LinkBtn:hover {{ text-decoration: underline; }}
+
+#InspectorCard {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(30,38,48,238), stop:1 rgba(12,16,22,244));
+    border: 1px solid {EDGE_LIGHT}; border-top-color: #8fe9ff; border-radius: 18px; }}
+
+#WelcomeCard {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(36,44,56,220), stop:1 rgba(11,15,21,240));
+    border: 1px solid {EDGE_LIGHT}; border-top-color: #8fe9ff; border-radius: 26px; }}
+
+#MiniFaceplate {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #556170, stop:0.14 #2c343f, stop:0.5 #1b212a, stop:0.88 #12161d, stop:1 #28303b);
+    border: 1px solid #7d8b9c; border-top-color: #c2d0de; border-radius: 20px; }}
+
+QProgressBar#AquaBar {{ background: #05070a; border: 1px solid #2a323d; border-radius: 5px; height: 10px; color: transparent; }}
+QProgressBar#AquaBar::chunk {{ border-radius: 4px; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {IRIS_A}, stop:1 {IRIS_B}); }}
 """
 
 _SOLID = 'fill="currentColor" stroke="currentColor" stroke-width="2.2"'
@@ -193,8 +222,10 @@ _ICONS = {
     "dj": '<circle cx="12" cy="12" r="8.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 6.8a5.2 5.2 0 0 1 5.2 5.2"/><path d="M6.8 12a5.2 5.2 0 0 0 5.2 5.2"/>',
     "djskip": f'<path d="M5 7v10c0 .8.9 1.3 1.6.8l6.6-5c.6-.4.6-1.2 0-1.6L6.6 6.2C5.9 5.7 5 6.2 5 7z" {_SOLID}/><path d="M17.5 4.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8zM18.8 14.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" fill="currentColor" stroke="currentColor" stroke-width="1.1"/>',
     "volume": f'<path d="M10.5 6.2 6.8 9.2H4.5v5.6h2.3l3.7 3z" {_SOLID}/><path d="M15 9a4.2 4.2 0 0 1 0 6M17.8 6.2a8.2 8.2 0 0 1 0 11.6"/>',
+    "mute": f'<path d="M10.5 6.2 6.8 9.2H4.5v5.6h2.3l3.7 3z" {_SOLID}/><path d="m15 9.5 5 5M20 9.5l-5 5"/>',
     "back": '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
     "plus": '<path d="M12 5.5v13M5.5 12h13"/>',
+    "minus": '<path d="M5.5 12h13"/>',
     "reseed": '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2"/>',
     "tune": '<path d="M4.5 7.5h8.3M17.2 7.5h2.3M4.5 16.5h2.3M11.2 16.5h8.3"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="9" cy="16.5" r="2.2"/>',
     "map": '<circle cx="6.5" cy="7" r="1.9"/><circle cx="17" cy="5.5" r="1.5"/><circle cx="11.5" cy="12.8" r="2.3"/><circle cx="18" cy="16" r="1.9"/><circle cx="6.5" cy="18.5" r="1.5"/>',
@@ -203,6 +234,25 @@ _ICONS = {
     "encode": '<path d="M3 12h1.5M7 8.5v7M11 5v14M15 7.5v9M19 10v4"/>',
     "tag": '<path d="M3.8 12.6V5.2c0-.8.6-1.4 1.4-1.4h7.4c.4 0 .7.1 1 .4l6.6 6.6c.5.5.5 1.4 0 2l-7.4 7.4c-.5.5-1.4.5-2 0l-6.6-6.6c-.3-.3-.4-.6-.4-1z"/><circle cx="8.4" cy="8.4" r="1.7"/>',
     "folder": '<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
+    "heart": '<path d="M12 19.4s-6.8-4.4-8.4-8.2C2.3 8.1 4.4 5 7.5 5c1.9 0 3.4 1 4.5 2.4C13.1 6 14.6 5 16.5 5c3.1 0 5.2 3.1 3.9 6.2-1.6 3.8-8.4 8.2-8.4 8.2z"/>',
+    "heart_filled": f'<path d="M12 19.4s-6.8-4.4-8.4-8.2C2.3 8.1 4.4 5 7.5 5c1.9 0 3.4 1 4.5 2.4C13.1 6 14.6 5 16.5 5c3.1 0 5.2 3.1 3.9 6.2-1.6 3.8-8.4 8.2-8.4 8.2z" {_SOLID}/>',
+    "repeat": '<path d="M17 4.5 20 7.5 17 10.5"/><path d="M4 11.5V9.5a2 2 0 0 1 2-2h14"/><path d="M7 19.5 4 16.5 7 13.5"/><path d="M20 12.5v2a2 2 0 0 1-2 2H4"/>',
+    "repeat_one": '<path d="M17 4.5 20 7.5 17 10.5"/><path d="M4 11.5V9.5a2 2 0 0 1 2-2h14"/><path d="M7 19.5 4 16.5 7 13.5"/><path d="M20 12.5v2a2 2 0 0 1-2 2H4"/><path d="M11.4 10.5h1.2v4.2"/>',
+    "reset": '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/>',
+    "refresh": '<path d="M20 12a8 8 0 1 1-2.3-5.6L20 8.5"/><path d="M20 4.5v4h-4"/>',
+    "mini": '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><rect x="11.5" y="11" width="6.5" height="5" rx="1.2" fill="currentColor" stroke="none"/>',
+    "expand": '<path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15"/>',
+    "queue": '<path d="M4.5 6.5h15M4.5 11.5h11M4.5 16.5h8"/><path d="m16.5 13.5 4 2.5-4 2.5z" fill="currentColor"/>',
+    "search": '<circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/>',
+    "save": '<path d="M5.5 4.5h10.5l2.5 2.5v12.5a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1z"/><path d="M8.5 4.5v5h6v-5M8 19.5v-5.5h8v5.5"/>',
+    "duplicate": '<rect x="8.5" y="8.5" width="10.5" height="10.5" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+    "edit": '<path d="m15.8 5.2 3 3L9 18H6v-3z"/>',
+    "trash": '<path d="M5 7h14M9.5 7V5h5v2M7 7l.8 12c0 .8.7 1.5 1.5 1.5h5.4c.8 0 1.5-.7 1.5-1.5L17 7"/>',
+    "export": '<path d="M12 15V4.5M8 8.5l4-4 4 4"/><path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/>',
+    "import_m3u": '<path d="M12 4.5V15M8 11l4 4 4-4"/><path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/>',
+    "locate": '<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+    "close": '<path d="m7 7 10 10M17 7 7 17"/>',
+    "check": '<path d="m5.5 12.5 4.2 4.2 8.8-9.2"/>',
 }
 
 
