@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QImage
-from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudio, QAudioOutput, QMediaDevices, QMediaPlayer
 
 from ..core import audio as core_audio
 from ..core import media
@@ -309,6 +309,15 @@ class PlayerState(QObject):
             deck.errorOccurred.connect(lambda err, msg, i=idx: self._on_error(i, msg))
 
         self._apply_volumes()
+
+        self._media_devices = QMediaDevices(self)
+        self._out_id = b""
+        self._follow_default_output(pause=False)
+        self._media_devices.audioOutputsChanged.connect(self._follow_default_output)
+        self._device_timer = QTimer(self)
+        self._device_timer.setInterval(1500)
+        self._device_timer.timeout.connect(self._follow_default_output)
+        self._device_timer.start()
 
         # Extras generation counter & playback telemetry
         self._extras_gen = 0
@@ -1234,6 +1243,24 @@ class PlayerState(QObject):
         if self.dj_on:
             self.refresh_dj_lookahead()
         self.queue_changed.emit()
+
+    def _follow_default_output(self, pause: bool = True):
+        dev = QMediaDevices.defaultAudioOutput()
+        dev_id = bytes(dev.id()) if not dev.isNull() else b""
+        if dev_id == self._out_id:
+            return
+        first = not self._out_id
+        self._out_id = dev_id
+        if pause and not first and self.is_playing():
+            self.pause()
+            name = dev.description() if not dev.isNull() else "no output"
+            self.toast.emit(f"Paused · audio switched to {name}")
+        for a in self._audios:
+            a.setDevice(dev)
+
+    def pause(self):
+        if self.media.playbackState() == QMediaPlayer.PlayingState:
+            self.toggle()
 
     def toggle(self):
         if self.media.playbackState() == QMediaPlayer.PlayingState:
