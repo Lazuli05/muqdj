@@ -12,6 +12,7 @@ _MODULES = {
     "tuner": ("tuner", "TunerSkin"),
     "pink": ("pink", "PinkSkin"),
     "aero": ("aero", "AeroSkin"),
+    "modern": ("modern", "ModernSkin"),
 }
 
 _cache: dict[str, object] = {}

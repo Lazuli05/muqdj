@@ -777,6 +777,22 @@ _LIQUID_LIGHT = replace(
 )
 
 THEMES["liquid_metal"] = _LIQUID_DARK
+THEMES["modern"] = replace(
+    THEMES["tuner"],
+    id="modern",
+    name="Modern",
+    short="Modern",
+    tagline="The original MuQ·DJ · gunmetal tiles, aqua light, cover-tinted",
+    body_family="Exo 2",
+    display_family="Michroma",
+    title_family="",
+    title_weight=400,
+    nav_mode="left_tiles",
+    show_beat_meter=True,
+    cover_reflection=0.2,
+    icon_variant="standard",
+    swatch=("#161b22", "#2a313b", "#4fd8ff"),
+)
 
 _LEGACY_ALIASES = {
     "minimal": "standard_dark",
