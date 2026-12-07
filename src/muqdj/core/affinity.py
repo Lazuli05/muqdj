@@ -10,6 +10,9 @@ context a listener hears without thinking about it:
 * **scene vectors** describe each track by its genre labels and file tags, blended with
   the profile of everyone credited on it, so related artists share a scene even when
   their recordings sound different.
+* **era** keeps a set in its decade: Sade and Frank Ocean share "soul" and "R&B" labels
+  but thirty years apart, so the jump between them costs. A track without a year
+  borrows its album's or artist's.
 """
 
 from __future__ import annotations
@@ -20,7 +23,9 @@ import numpy as np
 
 ALBUM_PULL = 0.8
 ARTIST_PULL = 0.35
-SCENE_SHARE = 0.3
+SCENE_SHARE = 0.15
+ERA_SHARE = 0.4
+ERA_SPREAD = 9.0
 
 
 def _norm(x: np.ndarray) -> np.ndarray:
@@ -41,16 +46,37 @@ def tag_tokens(tag: str) -> list[str]:
 
 class Affinity:
     def __init__(self, vectors: np.ndarray, albums: list[str], artists: list[frozenset[str]],
-                 genres: list[list[str]], tags: list[str]):
+                 genres: list[list[str]], tags: list[str], years: list[int | None] | None = None):
         n = len(vectors)
         self.n = n
         if n == 0:
             self.context = np.zeros_like(vectors, dtype=np.float32)
             self.scene = np.zeros((0, 1), np.float32)
+            self.year = np.zeros(0, np.float32)
             return
         v = _norm(np.asarray(vectors, np.float32))
         self.context = self._context(v, albums, artists)
         self.scene = self._scene(genres, tags, artists)
+        self.year = self._years(years or [None] * n, albums, artists)
+
+    def _years(self, years, albums, artists) -> np.ndarray:
+        y = np.array([float(v) if v and 1900 < int(v) < 2100 else np.nan for v in years], np.float32)
+        for groups in (_groups(albums), _groups([min(a) if a else "" for a in artists])):
+            for rows in groups.values():
+                known = y[rows][~np.isnan(y[rows])]
+                if len(known):
+                    fill = float(np.median(known))
+                    for r in rows:
+                        if np.isnan(y[r]):
+                            y[r] = fill
+        return y
+
+    def era(self, row: int) -> np.ndarray:
+        y0 = self.year[row]
+        if np.isnan(y0):
+            return np.full(self.n, 0.6, np.float32)
+        d = (self.year - y0) / ERA_SPREAD
+        return np.where(np.isnan(d), 0.6, np.exp(-0.5 * d * d)).astype(np.float32)
 
     def _context(self, v: np.ndarray, albums, artists) -> np.ndarray:
         n = len(v)
@@ -104,9 +130,9 @@ class Affinity:
         return _norm(0.4 * _norm(p) + 0.6 * _norm(pa))
 
     def kinship(self, row: int) -> np.ndarray:
-        """0-1-ish closeness of every track to ``row`` by album, artist and scene."""
+        """0-1-ish closeness of every track to ``row`` by album, artist, scene and era."""
         if self.n == 0:
             return np.zeros(0, np.float32)
         ctx = self.context @ self.context[row]
         scene = self.scene @ self.scene[row]
-        return ((1 - SCENE_SHARE) * ctx + SCENE_SHARE * scene).astype(np.float32)
+        return ((1 - SCENE_SHARE - ERA_SHARE) * ctx + SCENE_SHARE * scene + ERA_SHARE * self.era(row)).astype(np.float32)

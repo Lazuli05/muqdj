@@ -643,6 +643,7 @@ class PlayerState(QObject):
             [frozenset(artist_names(self.tracks[t].artist)) if t in self.tracks else frozenset() for t in ids],
             [self.genres_of.get(t, []) for t in ids],
             [self.tracks[t].genre if t in self.tracks else "" for t in ids],
+            [self.tracks[t].year if t in self.tracks else None for t in ids],
         )
 
     def _build_genres(self):

@@ -54,7 +54,7 @@ class DJSettings:
         return 0.15 * self.artist_mix
 
     def recent_artist(self) -> float:
-        return 0.08 * self.artist_mix
+        return 0.14 * self.artist_mix
 
     def same_album(self) -> float:
         return 0.06 * self.artist_mix
@@ -241,7 +241,7 @@ class DJ:
                 if rows is not None:
                     own[rows] = True
             if own.any() and not own.all():
-                scene = np.where(own, float(np.percentile(scene[~own], 90)), scene)
+                scene = np.where(own, float(np.percentile(scene[~own], 50)), scene)
         else:
             scene = vibe
         w = self.settings.weights()
